@@ -2,6 +2,7 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { END, Send, START, StateGraph, type BaseCheckpointSaver, type BaseStore } from "@langchain/langgraph";
 import { z } from "zod";
 import { errorMessage, type ActionLog } from "../../actions/actionLog.js";
+import { fitsAsEmbed } from "../../farcaster/embedLimit.js";
 import type { FarcasterGateway } from "../../farcaster/farcasterGateway.js";
 import { extractInvaderIds, formatInvaderId } from "../../invaders/invaderId.js";
 import type { InvaderNewsFeed, InvaderStatusLookup } from "../../invaders/invaderSpotterClient.js";
@@ -42,7 +43,7 @@ function withinWindow(event: InvaderNewsEvent, date: string): boolean {
 }
 
 function allowedEmbeds(state: DigestStateType): Set<string> {
-  return new Set(state.newsItems.map((item) => item.url));
+  return new Set(state.newsItems.map((item) => item.url).filter(fitsAsEmbed));
 }
 
 export function buildDigestGraph(deps: DigestGraphDependencies) {

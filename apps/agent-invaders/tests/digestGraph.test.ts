@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ActionLog, ActionRecord } from "../src/actions/actionLog.js";
 import type { CastDraft, FarcasterGateway } from "../src/farcaster/farcasterGateway.js";
 import { buildDigestGraph } from "../src/graphs/digest/digestGraph.js";
+import type { InvaderStatus } from "../src/invaders/invaderStatus.js";
 import type { InvaderNewsEvent } from "../src/invaders/newsPageParser.js";
 import { AgentMemory } from "../src/memory/agentMemory.js";
 import type { NewsItem, NewsSource } from "../src/sources/newsSource.js";
@@ -23,25 +24,33 @@ class BrokenSource implements NewsSource {
   async fetchRecent(): Promise<NewsItem[]> { throw new Error("boom"); }
 }
 
-function harness(modelReplies: string[]) {
+function harness(modelReplies: string[], options: { articles?: NewsItem[]; statuses?: InvaderStatus[] } = {}) {
   const records: ActionRecord[] = [];
   const actionLog: ActionLog = { record: async (entry) => { records.push(entry); }, countRecent: async () => 0 };
   const published: CastDraft[] = [];
   const farcaster: FarcasterGateway = { publishCast: async (draft) => { published.push(draft); return { hash: "0xcast", fid: 1 }; }, likeCast: async () => undefined };
   const store = new InMemoryStore();
   const memory = new AgentMemory(store, () => new Date("2026-09-16T09:00:00Z"));
-  const spotter = { fetchNewsEvents: vi.fn(async () => [event]), lookupStatuses: vi.fn(async () => []) };
+  const spotter = { fetchNewsEvents: vi.fn(async () => [event]), lookupStatuses: vi.fn(async () => options.statuses ?? []) };
   const model = new FakeListChatModel({ responses: modelReplies });
   const models = { create: () => model };
   const graph = buildDigestGraph({
     spotter, memory, models, actionLog, farcaster,
-    sources: new SourceRegistry().register(new StubSource("blog", [article])).register(new BrokenSource()),
+    sources: new SourceRegistry().register(new StubSource("blog", options.articles ?? [article])).register(new BrokenSource()),
     validator: createDefaultCastValidator(),
     channelId: "invaders",
     checkpointer: new MemorySaver(),
     store,
   });
   return { graph, records, published, memory };
+}
+
+const closeUpImageUrl = "https://example.com/stk_13.jpg";
+const stockholmStatus: InvaderStatus = { id: event.id, displayId: "STK_13", cityCode: "STK", cityName: "Stockholm", district: null, points: 10, installedOn: null, condition: "destroyed", conditionLabel: "destroyed", conditionReportedAt: null, closeUpImageUrl, photoUrls: [], recentComments: [], sourceUrl: "https://example.com/status", fetchedAt: "2026-09-16T09:00:00.000Z" };
+
+function articleWithUrlOfBytes(byteLength: number): NewsItem {
+  const prefix = "https://example.com/";
+  return { ...article, url: prefix + "a".repeat(byteLength - prefix.length) };
 }
 
 describe("digest graph", () => {
@@ -73,5 +82,27 @@ describe("digest graph", () => {
     const final = await graph.invoke({ date: "2026-09-16" }, { configurable: { thread_id: "digest:dupe" } });
     expect(final.skippedReason).toContain("0xold");
     expect(published).toHaveLength(0);
+  });
+
+  it("publishes without the embed when the chosen link is over 256 bytes", async () => {
+    const tooLong = articleWithUrlOfBytes(257);
+    const { graph, published } = harness([JSON.stringify({ text: "STK_13 is gone already 👾", embedUrl: tooLong.url })], { articles: [tooLong] });
+    const final = await graph.invoke({ date: "2026-09-16" }, { configurable: { thread_id: "digest:too-long" } });
+    expect(final.published).toEqual({ hash: "0xcast", fid: 1 });
+    expect(published[0]?.embedUrls).toEqual([]);
+  });
+
+  it("keeps an embed of exactly 256 bytes", async () => {
+    const atLimit = articleWithUrlOfBytes(256);
+    const { graph, published } = harness([JSON.stringify({ text: "STK_13 is gone already 👾", embedUrl: atLimit.url })], { articles: [atLimit] });
+    await graph.invoke({ date: "2026-09-16" }, { configurable: { thread_id: "digest:at-limit" } });
+    expect(published[0]?.embedUrls).toEqual([atLimit.url]);
+  });
+
+  it("falls back to the headline image when the chosen link is too long", async () => {
+    const tooLong = articleWithUrlOfBytes(257);
+    const { graph, published } = harness([JSON.stringify({ text: "STK_13 is gone already 👾", embedUrl: tooLong.url })], { articles: [tooLong], statuses: [stockholmStatus] });
+    await graph.invoke({ date: "2026-09-16" }, { configurable: { thread_id: "digest:fallback" } });
+    expect(published[0]?.embedUrls).toEqual([closeUpImageUrl]);
   });
 });

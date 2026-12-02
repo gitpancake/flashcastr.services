@@ -1,3 +1,5 @@
+import v8 from "node:v8";
+import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClaimedFlashJob, FlashJobsDb } from "@flashcastr/database";
 
@@ -63,7 +65,66 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function heapUsedAfterGc(): number {
+  v8.setFlagsFromString("--expose-gc");
+  const gc = vm.runInNewContext("gc") as () => void;
+  gc();
+  gc();
+  return process.memoryUsage().heapUsed;
+}
+
 describe("JobWorker", () => {
+  it("idle polling does not grow the heap", async () => {
+    const polls = 20000;
+    let claimCount = 0;
+    const claim = async () => {
+      claimCount += 1;
+      return [] as ClaimedFlashJob[];
+    };
+    const worker = new JobWorker(fakeDb({ claim }) as unknown as FlashJobsDb, {
+      stage: "pin",
+      concurrency: 1,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 1,
+      handle: vi.fn(async () => undefined),
+    });
+
+    worker.start();
+    await vi.advanceTimersByTimeAsync(2000);
+    const heapBefore = heapUsedAfterGc();
+    const claimsBefore = claimCount;
+    await vi.advanceTimersByTimeAsync(polls);
+    const heapAfter = heapUsedAfterGc();
+    const pollsRun = claimCount - claimsBefore;
+
+    expect(pollsRun).toBeGreaterThan(polls * 0.9);
+    expect((heapAfter - heapBefore) / pollsRun).toBeLessThan(50);
+    await worker.close();
+  });
+
+  it("close() wakes idle loops without waiting out the poll interval", async () => {
+    const worker = new JobWorker(fakeDb() as unknown as FlashJobsDb, {
+      stage: "pin",
+      concurrency: 3,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 60_000,
+      handle: vi.fn(async () => undefined),
+    });
+
+    worker.start();
+    await settle();
+    let isClosed = false;
+    const closing = worker.close().then(() => {
+      isClosed = true;
+    });
+    await settle();
+
+    expect(isClosed).toBe(true);
+    await closing;
+  });
+
   it("never calls complete itself on a successful handle", async () => {
     const db = fakeDb({ claim: claimOnce(claimedJob()) });
     const handle = vi.fn(async () => undefined);

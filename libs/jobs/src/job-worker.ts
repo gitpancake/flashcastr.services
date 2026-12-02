@@ -28,19 +28,28 @@ const DEFAULT_RETRY_MAX_DELAY_MS = 30000;
 // used as a "never reclaim this job naturally" sentinel for dead jobs.
 const NEVER_RETRY_AT_MS = 8_640_000_000_000_000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const wake = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", wake);
+      resolve();
+    };
+    const timer = setTimeout(wake, ms);
+    signal.addEventListener("abort", wake, { once: true });
+  });
 }
 
 export class JobWorker {
   private running = false;
   private paused = false;
   private loops: Promise<void>[] = [];
-  // Resolves immediately when close() is called, so a loop parked in its idle
-  // sleep (no job claimed / paused) wakes up right away instead of blocking
-  // close() until the next pollIntervalMs tick.
-  private stopSignal: Promise<void> = Promise.resolve();
-  private resolveStopSignal: (() => void) | null = null;
+  // Aborted by close(), so a loop parked in its idle sleep (no job claimed /
+  // paused) wakes up right away instead of blocking close() until the next
+  // pollIntervalMs tick. Each sleep detaches its listener when it ends: racing
+  // a never-settling promise instead leaked a handler per idle poll.
+  private stopController = new AbortController();
 
   constructor(
     private readonly db: Pick<FlashJobsDb, "claim" | "complete" | "fail" | "defer">,
@@ -49,14 +58,12 @@ export class JobWorker {
 
   start(): void {
     // A second call while already running would overwrite this.loops/
-    // stopSignal, orphaning the first batch: close() would then only await
+    // stopController, orphaning the first batch: close() would then only await
     // the new batch, resolving before an in-flight handler from the
     // orphaned batch finishes.
     if (this.running) return;
     this.running = true;
-    this.stopSignal = new Promise((resolve) => {
-      this.resolveStopSignal = resolve;
-    });
+    this.stopController = new AbortController();
     this.loops = Array.from({ length: this.options.concurrency }, () => this.runLoop());
   }
 
@@ -74,12 +81,12 @@ export class JobWorker {
 
   async close(): Promise<void> {
     this.running = false;
-    this.resolveStopSignal?.();
+    this.stopController.abort();
     await Promise.all(this.loops);
   }
 
   private idleWait(): Promise<void> {
-    return Promise.race([sleep(this.options.pollIntervalMs), this.stopSignal]);
+    return sleepUnlessAborted(this.options.pollIntervalMs, this.stopController.signal);
   }
 
   private async runLoop(): Promise<void> {

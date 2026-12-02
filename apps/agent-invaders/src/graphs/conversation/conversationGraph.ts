@@ -30,13 +30,24 @@ export interface ConversationGraphDependencies {
 const MAX_REPLY_ATTEMPTS = 3;
 const MAX_TOOL_ROUNDS = 6;
 
+const EDITOR_NOTE_FLAG = "editorNote";
+
+function isEditorNote(message: BaseMessage): boolean {
+  return message.additional_kwargs?.[EDITOR_NOTE_FLAG] === true;
+}
+
+function editorNote(reasons: readonly string[]): HumanMessage {
+  return new HumanMessage({ content: `Editor note: ${reasons.join("; ")}. Rewrite your reply and send only the final text.`, additional_kwargs: { [EDITOR_NOTE_FLAG]: true } });
+}
+
 function evidenceInvaderIds(messages: readonly BaseMessage[], inboundText: string): Set<string> {
-  const evidence = [inboundText, ...messages.filter((message) => message instanceof ToolMessage || message instanceof HumanMessage).map(contentText)];
+  const evidenceMessages = messages.filter((message) => message instanceof ToolMessage || (message instanceof HumanMessage && !isEditorNote(message)));
+  const evidence = [inboundText, ...evidenceMessages.map(contentText)];
   return new Set(evidence.flatMap((text) => extractInvaderIds(text).map(formatInvaderId)));
 }
 
-function toolRoundsSoFar(messages: readonly BaseMessage[]): number {
-  return messages.filter((message) => message instanceof AIMessage && (message.tool_calls?.length ?? 0) > 0).length;
+function hasToolCalls(message: BaseMessage | undefined): message is AIMessage {
+  return message instanceof AIMessage && (message.tool_calls?.length ?? 0) > 0;
 }
 
 export function buildConversationGraph(deps: ConversationGraphDependencies) {
@@ -59,14 +70,17 @@ export function buildConversationGraph(deps: ConversationGraphDependencies) {
     }
     messages.push(new HumanMessage(`@${state.inbound.authorUsername}: ${state.inbound.text}`));
     await deps.memory.rememberUser(state.inbound.authorFid, state.inbound.authorUsername);
-    return { messages, contextLoaded: true, draft: null, validation: null, attempts: 0, published: null };
+    return { messages, contextLoaded: true, draft: null, validation: null, attempts: 0, toolRounds: 0, published: null };
   };
 
   const agent = async (state: ConversationStateType) => {
     const [corrections, knownUser] = await Promise.all([deps.memory.corrections(), deps.memory.knownUser(state.inbound.authorFid)]);
     const task = conversationTaskPrompt({ inbound: state.inbound, corrections, knownUser, today: clock().toISOString().slice(0, 10) });
-    const reply = await model.invoke([new SystemMessage(buildSystemPrompt(task)), ...state.messages]);
-    return { messages: [reply] };
+    const toolsAvailable = state.toolRounds < MAX_TOOL_ROUNDS;
+    const reply = await (toolsAvailable ? model : baseModel).invoke([new SystemMessage(buildSystemPrompt(task)), ...state.messages]);
+    if (!hasToolCalls(reply)) return { messages: [reply] };
+    if (toolsAvailable) return { messages: [reply], toolRounds: state.toolRounds + 1 };
+    return { messages: [new AIMessage({ content: reply.content })] };
   };
 
   const validate = async (state: ConversationStateType) => {
@@ -76,7 +90,7 @@ export function buildConversationGraph(deps: ConversationGraphDependencies) {
     const attempts = state.attempts + 1;
     await deps.actionLog.record({ actor, action: "validate_reply", outcome: verdict.ok ? "ok" : "failed", threadId: state.inbound.threadHash, subject: state.inbound.hash, detail: { attempt: attempts, reasons: verdict.reasons, text: draft } });
     if (verdict.ok) return { draft, validation: verdict, attempts };
-    return { messages: [new HumanMessage(`Editor note: ${verdict.reasons.join("; ")}. Rewrite your reply and send only the final text.`)], validation: verdict, attempts };
+    return { messages: [editorNote(verdict.reasons)], validation: verdict, attempts };
   };
 
   const publish = async (state: ConversationStateType) => {
@@ -92,10 +106,7 @@ export function buildConversationGraph(deps: ConversationGraphDependencies) {
   };
 
   const afterAgent = (state: ConversationStateType) => {
-    const last = state.messages.at(-1);
-    const wantsTools = last instanceof AIMessage && (last.tool_calls?.length ?? 0) > 0;
-    if (wantsTools && toolRoundsSoFar(state.messages) <= MAX_TOOL_ROUNDS) return "tools";
-    return "validate";
+    return hasToolCalls(state.messages.at(-1)) ? "tools" : "validate";
   };
   const afterValidate = (state: ConversationStateType) => {
     if (state.validation?.ok) return "publish";

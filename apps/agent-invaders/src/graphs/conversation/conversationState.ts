@@ -10,6 +10,7 @@ export const ConversationState = Annotation.Root({
   draft: Annotation<string | null>({ reducer: (_, next) => next, default: () => null }),
   validation: Annotation<ValidationVerdict | null>({ reducer: (_, next) => next, default: () => null }),
   attempts: Annotation<number>({ reducer: (_, next) => next, default: () => 0 }),
+  toolRounds: Annotation<number>({ reducer: (_, next) => next, default: () => 0 }),
   published: Annotation<PublishedCast | null>({ reducer: (_, next) => next, default: () => null }),
 });
 

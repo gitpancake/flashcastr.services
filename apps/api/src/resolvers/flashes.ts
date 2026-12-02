@@ -71,7 +71,7 @@ export function createFlashResolvers(pool: Pool, imageUrlConfig: ImageUrlConfig)
         const pagination = where.paginate(limit, pageOffset(args.page, limit));
 
         const result = await pool.query(
-          `${GLOBAL_FLASH_SELECT} ${where.clause()} ORDER BY timestamp DESC ${pagination}`,
+          `${GLOBAL_FLASH_SELECT} ${where.clause()} ORDER BY flashes.timestamp DESC ${pagination}`,
           where.params
         );
         return result.rows.map((row) => ({

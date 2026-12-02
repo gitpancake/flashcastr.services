@@ -54,6 +54,17 @@ describe("globalFlashes", () => {
     expect(sql).toContain("image_tier");
   });
 
+  it("orders by the timestamp column, not the text alias", async () => {
+    const pool = fakePool([fakeGlobalRow()]);
+    const resolvers = createFlashResolvers(pool as any, imageUrlConfig);
+
+    await resolvers.Query.globalFlashes(null, {});
+
+    const [sql] = pool.query.mock.calls[0];
+    expect(sql).toContain("ORDER BY flashes.timestamp DESC");
+    expect(sql).not.toMatch(/ORDER BY timestamp DESC/);
+  });
+
   it("computes image_url via the api route when image_tier is set", async () => {
     const pool = fakePool([fakeGlobalRow({ image_tier: "feed" })]);
     const resolvers = createFlashResolvers(pool as any, imageUrlConfig);

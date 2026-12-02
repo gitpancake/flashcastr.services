@@ -17,6 +17,7 @@ export class FireworksModelFactory implements LanguageModelFactory {
       apiKey: this.env.FIREWORKS_API_KEY,
       temperature: purpose === "compose" ? 0.7 : 0.5,
       maxTokens: 4096,
+      modelKwargs: { reasoning_effort: "low" },
       maxRetries: 3,
       configuration: { baseURL: this.env.FIREWORKS_BASE_URL },
     });

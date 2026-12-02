@@ -23,7 +23,7 @@ LangGraph + TypeScript agent for the @flashcastr Farcaster account, living in th
 - `MentionPoller` ignores notifications older than two poll intervals at boot; a fresh deploy must not re-answer the backlog the previous deployment already handled.
 - Checkpointer schema `langgraph`, store schema `langgraph_store`; both `setup()` on boot. App tables in `public` via `ensureSchema`.
 - Persona = the Space Invaders game swarm (hive-mind transmissions, "we", fixed fact order, tempo as the only emotion). Henry rejected a chatty hunter voice as "too AI"; preview before changing it.
-- GLM on Fireworks spends output tokens on reasoning; `maxTokens` below ~4096 yields an empty reply and "model reply contains no JSON object".
+- GLM on Fireworks spends output tokens on reasoning and a bigger `maxTokens` does not fix it (16384 still ran dry). `FireworksModelFactory` sends `reasoning_effort: "low"` via `modelKwargs`; `ChatOpenAI`'s own `reasoning` option is ignored for non-OpenAI model names. `none` is rejected (thinking-only model). Without it: empty reply and "model reply contains no JSON object".
 - Fireworks is used through `ChatOpenAI` with `configuration.baseURL`; default model `accounts/fireworks/models/glm-5p3`.
 
 ## Commands

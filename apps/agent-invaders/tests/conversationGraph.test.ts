@@ -95,6 +95,14 @@ describe("conversation graph", () => {
     expect(published).toHaveLength(0);
   });
 
+  it("keeps rejecting an id named by an editor note saved in an earlier turn", async () => {
+    const { run, published } = harness();
+    await run("0xc1", "hello", [text("PA_999 is fine."), text("PA_999 is fine."), text("PA_999 is fine.")]);
+    const final = await run("0xc2", "hello again", [text("PA_999 is fine."), text("PA_999 is fine."), text("PA_999 is fine.")]);
+    expect(final.published).toBeNull();
+    expect(published).toHaveLength(0);
+  });
+
   it("accepts an id returned by a tool", async () => {
     const { run, published } = harness();
     await run("0xc", "how is it?", [toolCall("a"), text("PA_04 is OK.")]);

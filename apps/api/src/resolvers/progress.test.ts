@@ -10,6 +10,26 @@ function createPool() {
 const progress = (pool: Pool, args: { fid: number; days: number; order?: string; timezone?: string }) =>
   createProgressResolvers(pool).Query.progress({}, args);
 
+describe("progress days range", () => {
+  it("accepts a full leap year of 366 days", async () => {
+    const { pool, query } = createPool();
+    await progress(pool, { fid: 1, days: 366 });
+    expect(query.mock.calls[0][1]).toEqual([1, 365, "UTC"]);
+  });
+
+  it.each([367, 0])("rejects %i days without querying and names the range", async (days) => {
+    const { pool, query } = createPool();
+    await expect(progress(pool, { fid: 1, days })).rejects.toThrow("between 1 and 366");
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("still passes days - 1 for 30 days", async () => {
+    const { pool, query } = createPool();
+    await progress(pool, { fid: 1, days: 30 });
+    expect(query.mock.calls[0][1]).toEqual([1, 29, "UTC"]);
+  });
+});
+
 describe("progress timezone argument", () => {
   it("defaults to UTC when no timezone is given", async () => {
     const { pool, query } = createPool();

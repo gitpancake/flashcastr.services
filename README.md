@@ -145,7 +145,7 @@ Key variables per service:
 | `B2_BUCKET_ID`, `B2_API_KEY_ID`, `B2_API_KEY` | api | Bucket id and a download-only key pair the api uses to mint scoped, prefix-limited download-authorization tokens server-side (the bucket itself is `allPrivate`, never public) |
 | `API_KEY`, `TRUST_PROXY_HOPS`, `RATE_LIMIT_SIGNUP_PER_10MIN`, `RATE_LIMIT_IDENTIFICATION_PER_MIN`, `CORS_ORIGINS`, `GRAPHQL_INTROSPECTION` | api | Hardening knobs (see project `CLAUDE.md`) |
 | `METRICS_PORT` | All | Prometheus metrics port |
-| `LOKI_URL` | All (optional) | Loki URL for log shipping (e.g., `http://loki:3100`) |
+| `LOKI_URL` | All (optional) | Loki URL for log shipping (e.g., `http://loki:3100`). Unset in production. |
 | `PORT` | api | GraphQL API port (default: 4000) |
 
 `agent-invaders` has its own set of env vars (Fireworks, Farcaster signer, Tavily, etc.) — see `.env.example`.

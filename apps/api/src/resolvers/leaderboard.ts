@@ -16,6 +16,7 @@ interface LeaderboardRow {
 }
 
 interface LeaderboardEntry {
+  fid: number;
   username: string;
   pfp_url: string | null;
   flash_count: number;
@@ -52,7 +53,7 @@ export function createLeaderboardResolvers(pool: Pool) {
         SELECT
           u.fid,
           MAX(ff.user_username) as username,
-          MAX(ff.user_pfp_url) as pfp_url,
+          (array_agg(ff.user_pfp_url ORDER BY ff.id DESC) FILTER (WHERE ff.user_pfp_url IS NOT NULL))[1] as pfp_url,
           COUNT(ff.flash_id)::int as flash_count,
           COUNT(DISTINCT f.city)::int as city_count
         FROM flashcastr_users u
@@ -70,6 +71,7 @@ export function createLeaderboardResolvers(pool: Pool) {
 
     return result.rows
       .map((row) => ({
+        fid: row.fid,
         username: row.username || profiles.get(row.fid)?.username || null,
         pfp_url: row.pfp_url || profiles.get(row.fid)?.pfp_url || null,
         flash_count: row.flash_count,

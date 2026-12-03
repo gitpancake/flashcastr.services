@@ -65,6 +65,7 @@ export const typeDefs = `#graphql
   }
 
   type LeaderboardEntry {
+    fid: Int!
     username: String!
     pfp_url: String
     flash_count: Int!

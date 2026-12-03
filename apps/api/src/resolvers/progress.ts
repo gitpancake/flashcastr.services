@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { GraphQLError } from "graphql";
 
-const MAX_DAYS = 30;
+const MAX_DAYS = 366;
 const DEFAULT_TIMEZONE = "UTC";
 
 function isValidTimezone(timezone: string): boolean {

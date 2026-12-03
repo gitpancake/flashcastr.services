@@ -10,10 +10,13 @@ interface TrendingCity {
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const TRENDING_LIMIT = 10;
+const ALL_CITIES_KEY = "all";
 
 export function createCityResolvers(pool: Pool) {
   const flashesDb = new PostgresFlashesDb(pool);
   const trendingCache = createCache<TrendingCity[]>("trending_cities", intEnv("TRENDING_CACHE_TTL_MS", ONE_DAY_MS));
+
+  const allCitiesCache = createCache<string[]>("all_cities", intEnv("CITIES_CACHE_TTL_MS", ONE_DAY_MS));
 
   async function loadTrendingCities(excludeParis: boolean, hours: number): Promise<TrendingCity[]> {
     const since = new Date(Date.now() - hours * 60 * 60 * 1000);
@@ -38,7 +41,7 @@ export function createCityResolvers(pool: Pool) {
 
   return {
     Query: {
-      getAllCities: async () => flashesDb.getAllCities(),
+      getAllCities: async () => allCitiesCache(ALL_CITIES_KEY, () => flashesDb.getAllCities()),
 
       getTrendingCities: async (_: unknown, args: { excludeParis?: boolean; hours?: number }) => {
         const { excludeParis = true, hours = 6 } = args;

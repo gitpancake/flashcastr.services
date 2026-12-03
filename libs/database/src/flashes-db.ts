@@ -180,6 +180,19 @@ export class PostgresFlashesDb extends Postgres<Flash> {
     return result.map((row) => row.player).filter(Boolean);
   }
 
+  async searchPlayersByPrefix(prefix: string, limit: number): Promise<string[]> {
+    const escaped = prefix.replace(/[\\%_]/g, "\\$&");
+    const result = await this.query<{ player: string }>(
+      `SELECT MIN(player) AS player FROM flashes
+       WHERE LOWER(player) LIKE LOWER($1) ESCAPE '\\'
+       GROUP BY LOWER(player)
+       ORDER BY LOWER(player) COLLATE "C"
+       LIMIT $2`,
+      [`${escaped}%`, limit]
+    );
+    return result.map((row) => row.player);
+  }
+
   async getAllCities(): Promise<string[]> {
     const result = await this.query<{ city: string }>(
       "SELECT DISTINCT city FROM flashes WHERE city IS NOT NULL ORDER BY city ASC"

@@ -3,6 +3,10 @@ import { PostgresFlashesDb, buildImageUrl, type ImageUrlConfig } from "@flashcas
 import { WhereBuilder, clampLimit, pageOffset } from "../sql/where-builder.js";
 
 const DEFAULT_LIMIT = 20;
+const PLAYER_SEARCH_DEFAULT_LIMIT = 10;
+const PLAYER_SEARCH_MAX_LIMIT = 25;
+const PLAYER_SEARCH_MIN_PREFIX_LENGTH = 2;
+const PLAYER_SEARCH_MAX_PREFIX_LENGTH = 64;
 
 const FLASHCASTR_FLASH_SELECT = `
   SELECT
@@ -123,6 +127,15 @@ export function createFlashResolvers(pool: Pool, imageUrlConfig: ImageUrlConfig)
       allFlashesPlayers: async (_: unknown, args: { username?: string }) => {
         if (!args.username) return [];
         return flashesDb.getAllPlayers(args.username);
+      },
+
+      searchFlashesPlayers: async (_: unknown, args: { prefix: string; limit?: number }) => {
+        const prefix = args.prefix.trim();
+        const isSearchablePrefix =
+          prefix.length >= PLAYER_SEARCH_MIN_PREFIX_LENGTH && prefix.length <= PLAYER_SEARCH_MAX_PREFIX_LENGTH;
+        if (!isSearchablePrefix) return [];
+        const limit = clampLimit(args.limit ?? undefined, PLAYER_SEARCH_DEFAULT_LIMIT, PLAYER_SEARCH_MAX_LIMIT);
+        return flashesDb.searchPlayersByPrefix(prefix, limit);
       },
     },
   };

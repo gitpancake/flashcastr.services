@@ -145,6 +145,7 @@ export const typeDefs = `#graphql
     flash(id: Int!): FlashcastrFlash
     flashesSummary(fid: Int!): FlashesSummary!
     allFlashesPlayers(username: String): [String!]!
+    searchFlashesPlayers(prefix: String!, limit: Int = 10): [String!]!
     getAllCities: [String!]!
     getTrendingCities(excludeParis: Boolean = true, hours: Int = 6): [TrendingCity!]!
     getLeaderboard(limit: Int = 100): [LeaderboardEntry!]!

@@ -317,3 +317,38 @@ describe("PostgresFlashesDb.insertNew", () => {
     expect(inserted).toEqual([111, 333]);
   });
 });
+
+class RecordingPool {
+  calls: Array<{ sql: string; params: unknown[] }> = [];
+
+  constructor(private readonly rows: Array<{ player: string }> = []) {}
+
+  async query(sql: string, params: unknown[] = []) {
+    this.calls.push({ sql, params });
+    return { rows: this.rows };
+  }
+}
+
+describe("PostgresFlashesDb.searchPlayersByPrefix", () => {
+  it("matches a lowercased prefix with a pattern-ops friendly LIKE and a row cap", async () => {
+    const pool = new RecordingPool([{ player: "SOUUPE" }]);
+    const db = new PostgresFlashesDb(pool as unknown as Pool);
+
+    const players = await db.searchPlayersByPrefix("SOUU", 10);
+
+    expect(players).toEqual(["SOUUPE"]);
+    const [call] = pool.calls;
+    expect(call.sql).toMatch(/LOWER\(player\) LIKE LOWER\(\$1\) ESCAPE/);
+    expect(call.sql).toMatch(/LIMIT \$2/);
+    expect(call.params).toEqual(["SOUU%", 10]);
+  });
+
+  it("escapes LIKE wildcards so a typed % or _ is literal", async () => {
+    const pool = new RecordingPool();
+    const db = new PostgresFlashesDb(pool as unknown as Pool);
+
+    await db.searchPlayersByPrefix("a_b%c\\d", 5);
+
+    expect(pool.calls[0].params).toEqual(["a\\_b\\%c\\\\d%", 5]);
+  });
+});

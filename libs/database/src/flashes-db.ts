@@ -181,10 +181,10 @@ export class PostgresFlashesDb extends Postgres<Flash> {
   }
 
   async searchPlayersByPrefix(prefix: string, limit: number): Promise<string[]> {
-    const escaped = prefix.toLowerCase().replace(/[\\%_]/g, "\\$&");
+    const escaped = prefix.replace(/[\\%_]/g, "\\$&");
     const result = await this.query<{ player: string }>(
       `SELECT MIN(player) AS player FROM flashes
-       WHERE LOWER(player) LIKE $1
+       WHERE LOWER(player) LIKE LOWER($1) ESCAPE '\\'
        GROUP BY LOWER(player)
        ORDER BY LOWER(player) COLLATE "C"
        LIMIT $2`,

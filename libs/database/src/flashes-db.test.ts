@@ -338,9 +338,9 @@ describe("PostgresFlashesDb.searchPlayersByPrefix", () => {
 
     expect(players).toEqual(["SOUUPE"]);
     const [call] = pool.calls;
-    expect(call.sql).toMatch(/LOWER\(player\) LIKE \$1/);
+    expect(call.sql).toMatch(/LOWER\(player\) LIKE LOWER\(\$1\) ESCAPE/);
     expect(call.sql).toMatch(/LIMIT \$2/);
-    expect(call.params).toEqual(["souu%", 10]);
+    expect(call.params).toEqual(["SOUU%", 10]);
   });
 
   it("escapes LIKE wildcards so a typed % or _ is literal", async () => {

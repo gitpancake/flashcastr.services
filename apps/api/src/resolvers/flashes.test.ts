@@ -133,8 +133,8 @@ describe("player lookups", () => {
 
     expect(players).toEqual(["SOUUPE"]);
     const [sql, params] = pool.query.mock.calls[0];
-    expect(sql).toContain("LIKE $1");
-    expect(params).toEqual(["souu%", 10]);
+    expect(sql).toContain("LIKE LOWER($1)");
+    expect(params).toEqual(["SOUU%", 10]);
   });
 
   it("searchFlashesPlayers clamps an oversized limit", async () => {
@@ -144,6 +144,26 @@ describe("player lookups", () => {
     await resolvers.Query.searchFlashesPlayers(null, { prefix: "so", limit: 9999 });
 
     expect(pool.query.mock.calls[0][1]).toEqual(["so%", 25]);
+  });
+
+  it("searchFlashesPlayers clamps a zero or null limit", async () => {
+    const pool = fakePool([]);
+    const resolvers = createFlashResolvers(pool as any, imageUrlConfig);
+
+    await resolvers.Query.searchFlashesPlayers(null, { prefix: "so", limit: 0 });
+    await resolvers.Query.searchFlashesPlayers(null, { prefix: "so", limit: null as any });
+
+    expect(pool.query.mock.calls[0][1]).toEqual(["so%", 1]);
+    expect(pool.query.mock.calls[1][1]).toEqual(["so%", 10]);
+  });
+
+  it("searchFlashesPlayers ignores a one-character or oversized prefix without querying", async () => {
+    const pool = fakePool([]);
+    const resolvers = createFlashResolvers(pool as any, imageUrlConfig);
+
+    expect(await resolvers.Query.searchFlashesPlayers(null, { prefix: "s" })).toEqual([]);
+    expect(await resolvers.Query.searchFlashesPlayers(null, { prefix: "x".repeat(65) })).toEqual([]);
+    expect(pool.query).not.toHaveBeenCalled();
   });
 
   it("searchFlashesPlayers returns nothing for a blank prefix without querying", async () => {

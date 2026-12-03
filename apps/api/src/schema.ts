@@ -149,7 +149,7 @@ export const typeDefs = `#graphql
     getLeaderboard(limit: Int = 100): [LeaderboardEntry!]!
     pollSignupStatus(signer_uuid: String!, username: String!): PollSignupStatusResponse!
     checkSignerStatus(fid: Int!): SignerStatusResponse!
-    progress(fid: Int!, days: Int!, order: String = "ASC"): [DailyProgress!]!
+    progress(fid: Int!, days: Int!, order: String = "ASC", timezone: String = "UTC"): [DailyProgress!]!
     flashIdentifications(ipfs_cid: String, matched_flash_id: String, limit: Int = 50): [FlashIdentification!]!
     flashIdentification(id: Int!): FlashIdentification
     unifiedFlash(flash_id: String!): UnifiedFlash

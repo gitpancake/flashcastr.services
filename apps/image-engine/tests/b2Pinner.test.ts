@@ -1,22 +1,28 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { DownloadedImage } from "../src/imageSource.js";
+import { fakeableAbortSignalTimeout, hangUntilAborted } from "./hangingUpload.js";
 
-const send = vi.fn(async (_command: unknown) => ({}) as unknown);
+const send = vi.fn(async (_command: unknown, _options?: { abortSignal?: AbortSignal }) => ({}) as unknown);
+const clientConfigs: unknown[] = [];
 
 vi.mock("@aws-sdk/client-s3", () => {
   class PutObjectCommand {
     constructor(public readonly input: Record<string, unknown>) {}
   }
   class S3Client {
-    send(command: unknown): Promise<unknown> {
-      return send(command);
+    constructor(config: unknown) {
+      clientConfigs.push(config);
+    }
+    send(command: unknown, options?: { abortSignal?: AbortSignal }): Promise<unknown> {
+      return send(command, options);
     }
   }
   return { S3Client, PutObjectCommand };
 });
 
 const { B2Pinner } = await import("../src/b2Pinner.js");
+const { PIN_ATTEMPT_TIMEOUT_MS } = await import("../src/pinBudget.js");
 
 function buildImage(bytes: number[], contentType = "image/png"): DownloadedImage {
   return { data: new Uint8Array(bytes).buffer, contentType };
@@ -72,6 +78,54 @@ describe("B2Pinner", () => {
       expect(send).toHaveBeenCalledTimes(2);
       expect(hash).toBe(createHash("sha256").update(Buffer.from(image.data)).digest("hex"));
     } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("B2Pinner retry budget", () => {
+  it("makes exactly two attempts at a failing upload, then throws", async () => {
+    vi.useFakeTimers();
+    try {
+      send.mockReset();
+      send.mockRejectedValue(new Error("InternalError"));
+
+      const pinned = expect(buildPinner().pin(buildImage([1]), "photo.png")).rejects.toThrow("InternalError");
+      await vi.runAllTimersAsync();
+      await pinned;
+
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      send.mockReset();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("B2Pinner attempt bound", () => {
+  it("turns off the SDK's own retries, so one attempt is one request", () => {
+    buildPinner();
+
+    expect(clientConfigs.at(-1)).toMatchObject({ maxAttempts: 1 });
+  });
+
+  it("abandons an upload that hangs after PIN_ATTEMPT_TIMEOUT_MS", async () => {
+    vi.useFakeTimers();
+    const timeoutSignal = fakeableAbortSignalTimeout();
+    try {
+      send.mockReset();
+      send.mockImplementation(hangUntilAborted);
+
+      const pinned = expect(buildPinner().pin(buildImage([1]), "photo.png")).rejects.toThrow("aborted");
+
+      await vi.advanceTimersByTimeAsync(PIN_ATTEMPT_TIMEOUT_MS - 1);
+      expect(send).toHaveBeenCalledTimes(1);
+      await vi.runAllTimersAsync();
+      await pinned;
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      timeoutSignal.mockRestore();
+      send.mockReset();
       vi.useRealTimers();
     }
   });

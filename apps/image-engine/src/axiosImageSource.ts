@@ -1,7 +1,10 @@
 import axios from "axios";
-import { withRetry } from "@flashcastr/resilience";
+import { withRetry, type RetryOptions } from "@flashcastr/resilience";
 import { ProxyRotator } from "@flashcastr/proxy";
 import type { DownloadedImage, ImageSource } from "./imageSource.js";
+
+export const DOWNLOAD_RETRY: RetryOptions = { maxAttempts: 4, baseDelayMs: 1000, jitterMs: 1000 };
+export const DOWNLOAD_ATTEMPT_TIMEOUT_MS = 30_000;
 
 const USER_AGENTS = [
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
@@ -42,12 +45,12 @@ export class AxiosImageSource implements ImageSource {
         () => axios.get<ArrayBuffer>(imageUrl, {
           responseType: "arraybuffer",
           headers,
-          timeout: 30000,
+          timeout: DOWNLOAD_ATTEMPT_TIMEOUT_MS,
           maxRedirects: 5,
           validateStatus: (status) => status < 400,
           ...agentOption,
         }),
-        { maxAttempts: 4, baseDelayMs: 1000, jitterMs: 1000 }
+        DOWNLOAD_RETRY
       );
       return { data: response.data, contentType: String(response.headers["content-type"] ?? "image/jpeg") };
     } catch (error) {

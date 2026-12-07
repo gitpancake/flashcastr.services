@@ -18,6 +18,7 @@ import {
   PostgresPinCompletionPort,
   type PinCompletionPort,
 } from "./imagePinner.js";
+import { DEFAULT_PIN_JOB_LEASE_MS } from "./pinBudget.js";
 import type { Pinner } from "./pinner.js";
 
 const log = createLogger("image-engine");
@@ -146,7 +147,7 @@ const PIN_JOB_MAX_ATTEMPTS = intEnv("CONSUMER_MAX_ATTEMPTS", 10);
 const jobWorker = new JobWorker(flashJobsDb, {
   stage: "pin",
   concurrency: intEnv("CONSUMER_CONCURRENCY", 1),
-  leaseMs: intEnv("PIN_JOB_LEASE_MS", 60000),
+  leaseMs: intEnv("PIN_JOB_LEASE_MS", DEFAULT_PIN_JOB_LEASE_MS),
   maxAttempts: PIN_JOB_MAX_ATTEMPTS,
   pollIntervalMs: intEnv("PIN_JOB_POLL_INTERVAL_MS", 1000),
   shouldRetry: () => true,

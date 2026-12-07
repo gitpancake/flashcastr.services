@@ -1,4 +1,4 @@
-import { createMetricsRegistry, startMetricsServer, Counter, Gauge, Histogram } from "@flashcastr/metrics";
+import { createMetricsRegistry, Counter, Gauge, Histogram } from "@flashcastr/metrics";
 import type { Registry } from "@flashcastr/metrics";
 
 export const registry: Registry = createMetricsRegistry("api");
@@ -93,5 +93,3 @@ export const graphqlDurationSeconds = new Histogram({
   buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
   registers: [registry],
 });
-
-export { startMetricsServer };

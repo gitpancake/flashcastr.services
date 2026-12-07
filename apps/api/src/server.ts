@@ -15,6 +15,8 @@ import { WebSocketServer } from "ws";
 import { getPool, closePool, type ImageUrlConfig } from "@flashcastr/database";
 import { intEnv, optionalEnv, requireEnv } from "@flashcastr/config";
 import { createLogger } from "@flashcastr/logger";
+import { evaluateHealth, healthStatusCode } from "@flashcastr/health";
+import type { ServiceContext } from "@flashcastr/runtime";
 
 import { typeDefs } from "./schema.js";
 import { createResolvers } from "./resolvers/index.js";
@@ -26,9 +28,9 @@ import { scheduleGaugeUpdates } from "./gauges.js";
 import { createB2TokenProvider } from "./b2/tokenProvider.js";
 import { createImageRedirectHandler } from "./imageRedirect.js";
 import { errorFormattingOptions } from "./errorFormatting.js";
+import { apiHealthChecks } from "./health.js";
+import { registerShutdownSteps } from "./lifecycle.js";
 import {
-  registry,
-  startMetricsServer,
   graphqlRequestsTotal,
   graphqlErrorsTotal,
   graphqlDurationSeconds,
@@ -37,7 +39,6 @@ import {
 const log = createLogger("api");
 
 const PORT = intEnv("PORT", 4000);
-const METRICS_PORT = intEnv("METRICS_PORT", 9094);
 const TRUST_PROXY_HOPS = intEnv("TRUST_PROXY_HOPS", 1);
 const CORS_ORIGINS = optionalEnv("CORS_ORIGINS", "");
 const INTROSPECTION_ENABLED = optionalEnv("GRAPHQL_INTROSPECTION", "true") === "true";
@@ -63,12 +64,6 @@ const imageUrlConfig: ImageUrlConfig = {
   apiPublicBase: API_PUBLIC_BASE,
   origin: ORIGIN,
 };
-
-const b2TokenProvider = createB2TokenProvider({
-  keyId: requireEnv("B2_API_KEY_ID"),
-  applicationKey: requireEnv("B2_API_KEY"),
-  bucketId: requireEnv("B2_BUCKET_ID"),
-});
 
 // Build executable schema for WebSocket subscriptions
 const resolvers = createResolvers(pool, pubsub, imageUrlConfig);
@@ -114,6 +109,7 @@ const metricsPlugin: ApolloServerPlugin<BaseContext> = {
 const server = new ApolloServer({
   schema,
   introspection: INTROSPECTION_ENABLED,
+  stopOnTerminationSignals: false,
   ...errorFormattingOptions,
   plugins: [
     ApolloServerPluginDrainHttpServer({ httpServer }),
@@ -137,17 +133,19 @@ async function startSubscriptionBridge(pubsub: PubSubEngine): Promise<PostgresSu
   return bridge;
 }
 
-async function databaseHealth(): Promise<"ok" | "error"> {
-  try {
-    await pool.query("SELECT 1");
-    return "ok";
-  } catch {
-    return "error";
-  }
-}
+let subscriptionBridge: PostgresSubscriptionBridge | undefined;
+
+const healthChecks = apiHealthChecks(pool, () => subscriptionBridge?.isListening() ?? false);
+const startedAt = Date.now();
 
 // Start
-async function main() {
+async function main({ onShutdown }: ServiceContext) {
+  const b2TokenProvider = createB2TokenProvider({
+    keyId: requireEnv("B2_API_KEY_ID"),
+    applicationKey: requireEnv("B2_API_KEY"),
+    bucketId: requireEnv("B2_BUCKET_ID"),
+  });
+
   await server.start();
 
   app.use(cors(corsOptions()));
@@ -160,11 +158,11 @@ async function main() {
     })
   );
 
-  startMetricsServer(registry, METRICS_PORT);
+  const gaugeTimer = scheduleGaugeUpdates(pool, log);
 
-  scheduleGaugeUpdates(pool, log);
+  subscriptionBridge = await startSubscriptionBridge(pubsub);
 
-  const subscriptionBridge = await startSubscriptionBridge(pubsub);
+  registerShutdownSteps(onShutdown, { apollo: server, gaugeTimer, bridge: subscriptionBridge, closePool, log });
 
   app.get(
     "/i/:flash_id",
@@ -175,29 +173,14 @@ async function main() {
   );
 
   app.get("/health", async (_req, res) => {
-    const database = await databaseHealth();
-    const subscriptions = subscriptionBridge.isListening() ? "ok" : "degraded";
-    const status = database === "error" ? "error" : subscriptions === "degraded" ? "degraded" : "ok";
-    res.status(database === "error" ? 503 : 200).json({ status, checks: { database, subscriptions }, timestamp: Date.now() });
+    const health = await evaluateHealth(healthChecks, startedAt);
+    res.status(healthStatusCode(health.status)).json({ ...health, timestamp: Date.now() });
   });
 
   httpServer.listen(PORT, () => {
     log.info(`GraphQL server ready at http://localhost:${PORT}/graphql`);
     log.info(`Subscriptions ready at ws://localhost:${PORT}/graphql`);
   });
-
-  // Graceful shutdown
-  const shutdown = async (signal: string) => {
-    log.info(`Received ${signal}, shutting down...`);
-    await server.stop();
-    await subscriptionBridge.close();
-    await closePool();
-    await log.flush();
-    process.exit(0);
-  };
-
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-export { main as startApi };
+export { main as startApi, healthChecks };

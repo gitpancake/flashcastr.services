@@ -1,15 +1,12 @@
-import { startApi } from "./server.js";
-import { createLogger } from "@flashcastr/logger";
+import { healthChecks, startApi } from "./server.js";
+import { runService } from "@flashcastr/runtime";
+import { intEnv } from "@flashcastr/config";
 
-const log = createLogger("api");
+import { registry } from "./metrics.js";
 
-async function fail(message: string, err: unknown): Promise<void> {
-  log.error(message, err);
-  await log.flush();
-  process.exit(1);
-}
-
-process.on("unhandledRejection", (reason) => void fail("Unhandled promise rejection:", reason));
-process.on("uncaughtException", (err) => void fail("Uncaught exception:", err));
-
-startApi().catch((err) => fail("Failed to start API:", err));
+runService("api", {
+  registry,
+  metricsPort: intEnv("METRICS_PORT", 9094),
+  healthChecks,
+  start: startApi,
+});

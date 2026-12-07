@@ -1,7 +1,22 @@
 import type { Pool, PoolClient } from "pg";
 
+function checkOutListening(pool: Pool, onConnectionError: (err: Error) => void): Promise<PoolClient> {
+  return new Promise((resolve, reject) => {
+    // The callback form attaches before any socket data is read; awaiting connect() leaves a gap.
+    pool.connect((err, client) => {
+      if (!client) return reject(err);
+      client.on("error", onConnectionError);
+      resolve(client);
+    });
+  });
+}
+
 export async function withTransaction<R>(pool: Pool, work: (client: PoolClient) => Promise<R>): Promise<R> {
-  const client = await pool.connect();
+  let connectionError: Error | undefined;
+  const onConnectionError = (err: Error) => {
+    connectionError = err;
+  };
+  const client = await checkOutListening(pool, onConnectionError);
   try {
     await client.query("BEGIN");
     const result = await work(client);
@@ -11,7 +26,8 @@ export async function withTransaction<R>(pool: Pool, work: (client: PoolClient) 
     await client.query("ROLLBACK").catch(() => undefined);
     throw err;
   } finally {
-    client.release();
+    client.removeListener("error", onConnectionError);
+    client.release(connectionError);
   }
 }
 

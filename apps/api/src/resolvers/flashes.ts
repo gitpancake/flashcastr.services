@@ -8,15 +8,13 @@ const PLAYER_SEARCH_MAX_LIMIT = 25;
 const PLAYER_SEARCH_MIN_PREFIX_LENGTH = 2;
 const PLAYER_SEARCH_MAX_PREFIX_LENGTH = 64;
 
-const FLASHCASTR_FLASH_SELECT = `
-  SELECT
-    ff.id, ff.flash_id, ff.user_fid, ff.user_username, ff.user_pfp_url, ff.cast_hash,
-    f.flash_id as f_flash_id, f.city, f.player, f.img, f.ipfs_cid, f.image_tier, f.text,
-    EXTRACT(EPOCH FROM f.timestamp)::bigint::text as f_timestamp, f.flash_count
-  FROM flashcastr_flashes ff
-  INNER JOIN flashcastr_users fu ON ff.user_fid = fu.fid
-  INNER JOIN flashes f ON ff.flash_id = f.flash_id
+const FLASHCASTR_FLASH_COLUMNS = `
+  ff.id, ff.flash_id, ff.user_fid, ff.user_username, ff.user_pfp_url, ff.cast_hash,
+  f.flash_id as f_flash_id, f.city, f.player, f.img, f.ipfs_cid, f.image_tier, f.text,
+  EXTRACT(EPOCH FROM f.timestamp)::bigint::text as f_timestamp, f.flash_count
 `;
+
+const CLAIMED_FLASHES_SOURCE = `flashcastr_flashes ff INNER JOIN flashcastr_users fu ON ff.user_fid = fu.fid`;
 
 const GLOBAL_FLASH_SELECT = `
   SELECT flash_id::text as flash_id, city, player, img, ipfs_cid, image_tier, text,
@@ -56,14 +54,15 @@ export function createFlashResolvers(pool: Pool, imageUrlConfig: ImageUrlConfig)
     Query: {
       flashes: async (_: unknown, args: { fid?: number; username?: string; page?: number; limit?: number; city?: string }) => {
         const limit = clampLimit(args.limit, DEFAULT_LIMIT);
-        const where = new WhereBuilder()
-          .eq("ff.user_fid", args.fid)
-          .eq("ff.user_username", args.username)
-          .eqIgnoreCase("f.city", args.city);
+        const claimedWhere = new WhereBuilder().eq("ff.user_fid", args.fid).eq("ff.user_username", args.username);
+        const where = claimedWhere.sibling().eqIgnoreCase("f.city", args.city);
         const pagination = where.paginate(limit, pageOffset(args.page, limit));
 
         const result = await pool.query(
-          `${FLASHCASTR_FLASH_SELECT} ${where.clause()} ORDER BY f.timestamp DESC ${pagination}`,
+          `WITH claimed AS MATERIALIZED (SELECT ff.* FROM ${CLAIMED_FLASHES_SOURCE} ${claimedWhere.clause()})
+           SELECT ${FLASHCASTR_FLASH_COLUMNS}
+           FROM claimed ff INNER JOIN flashes f ON ff.flash_id = f.flash_id
+           ${where.clause()} ORDER BY f.timestamp DESC, f.flash_id DESC ${pagination}`,
           where.params
         );
         return result.rows.map((row) => toFlashcastrFlash(row, imageUrlConfig));
@@ -96,7 +95,9 @@ export function createFlashResolvers(pool: Pool, imageUrlConfig: ImageUrlConfig)
 
       flash: async (_: unknown, args: { id: number }) => {
         const result = await pool.query(
-          `${FLASHCASTR_FLASH_SELECT} WHERE ff.id = $1`,
+          `SELECT ${FLASHCASTR_FLASH_COLUMNS}
+           FROM ${CLAIMED_FLASHES_SOURCE} INNER JOIN flashes f ON ff.flash_id = f.flash_id
+           WHERE ff.id = $1`,
           [args.id]
         );
         return result.rows.length === 0 ? null : toFlashcastrFlash(result.rows[0], imageUrlConfig);

@@ -22,10 +22,14 @@ export function pageOffset(page: number | undefined, limit: number): number {
  */
 export class WhereBuilder {
   private readonly conditions: string[] = [];
-  readonly params: unknown[] = [];
 
-  constructor(initialConditions: string[] = []) {
+  constructor(initialConditions: string[] = [], readonly params: unknown[] = []) {
     this.conditions.push(...initialConditions);
+  }
+
+  /** A second clause of the same statement: own conditions, shared `$n` numbering. */
+  sibling(): WhereBuilder {
+    return new WhereBuilder([], this.params);
   }
 
   private placeholder(value: unknown): string {

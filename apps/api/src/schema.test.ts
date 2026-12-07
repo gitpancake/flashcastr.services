@@ -46,4 +46,12 @@ describe("schema", () => {
     expect(flashStoredEventFields?.img).toBeDefined();
     expect(flashStoredEventFields?.ipfs_cid).toBeDefined();
   });
+
+  it("FlashCastedEvent has a nullable image_url field", () => {
+    const schema = buildSchema(typeDefs);
+    const flashCastedEventFields = (
+      schema.getType("FlashCastedEvent") as import("graphql").GraphQLObjectType
+    )?.getFields();
+    expect(flashCastedEventFields?.image_url?.type.toString()).toBe("String");
+  });
 });

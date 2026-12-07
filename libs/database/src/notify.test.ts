@@ -88,6 +88,7 @@ describe("notifyFlashCasted", () => {
       cast_hash: "0xabc123",
       user_fid: 4242,
       user_username: "flashuser",
+      image_url: "https://api.test/i/111",
     });
     expect(typeof notification.user_fid).toBe("number");
   });

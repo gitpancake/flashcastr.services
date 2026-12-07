@@ -92,6 +92,7 @@ function buildFlashCaster(overrides: {
     decrypt: overrides.decrypt ?? ((data) => data),
     signerEncryptionKey: SIGNER_ENCRYPTION_KEY,
     promoteGateway: overrides.promoteGateway ?? buildPromoteGateway(),
+    imageUrlConfig: { apiPublicBase: "https://api.test", origin: "https://origin.test" },
     imageTier: overrides.imageTier ?? buildImageTierStore(),
   });
 }
@@ -354,5 +355,26 @@ describe("FlashCaster.retryFailedCasts", () => {
 
     expect(users.updateAutoCast).toHaveBeenCalledWith(42, false);
     expect(flashes.updateCastHash).not.toHaveBeenCalled();
+  });
+});
+
+describe("FlashCaster.handle image links", () => {
+  function buildRegisteredCaster() {
+    const users = buildUsersDb({ getByUsername: vi.fn(async () => buildUser()) });
+    return buildFlashCaster({ users });
+  }
+
+  it.each(["feed", "keep"])("points a %s flash at the api image route and sends no ipfs_url", async (tier) => {
+    const casted = await buildRegisteredCaster().handle(buildPayload({ flash_id: 7, image_tier: tier }));
+
+    expect(casted?.image_url).toBe("https://api.test/i/7");
+    expect(casted?.ipfs_url).toBe("");
+  });
+
+  it("keeps the gateway ipfs_url and uses the origin image for a legacy row", async () => {
+    const casted = await buildRegisteredCaster().handle(buildPayload({ img: "/images/7.png", image_tier: null }));
+
+    expect(casted?.image_url).toBe("https://origin.test/images/7.png");
+    expect(casted?.ipfs_url).toBe("https://gateway.pinata.cloud/ipfs/cid123");
   });
 });

@@ -135,6 +135,7 @@ export const typeDefs = `#graphql
     cast_hash: String
     user_fid: Int
     user_username: String
+    image_url: String
   }
 
   type Query {

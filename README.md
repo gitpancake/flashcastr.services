@@ -131,7 +131,7 @@ Key variables per service:
 | `PINATA_JWT` | image-engine | Pinata API JWT for IPFS pinning; still required today since `IMAGE_STORE` defaults to `pinata` |
 | `B2_S3_ENDPOINT`, `B2_REGION`, `B2_BUCKET`, `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_PUBLIC_BASE` | image-engine | Backblaze B2 S3-compatible endpoint/region/bucket and the `feed/`-scoped pinning key pair, plus the base URL image-engine builds the `feed/` gateway URL from; only read when `IMAGE_STORE=b2` |
 | `CONSUMER_CONCURRENCY`, `CONSUMER_RATE_LIMIT`, `CONSUMER_MAX_ATTEMPTS` | image-engine | `pin`-job worker concurrency/rate limit/max attempts |
-| `API_PUBLIC_BASE` | image-engine, api | Public base URL the api is reachable at; image-engine only requires it once a B2 tier is live (used to build the `/i/:flash_id` image URL it stores), api always reads it (defaults `http://localhost:4000`) to build that same URL |
+| `API_PUBLIC_BASE` | image-engine, neynar-engine, api | Public base URL the api is reachable at; image-engine only requires it once a B2 tier is live, neynar-engine always requires it (both use it to build the `/i/:flash_id` image URL on their subscription events), api always reads it (defaults `http://localhost:4000`) to build that same URL |
 | `NEYNAR_API_KEY` | neynar-engine, agent-invaders | Neynar API key for Farcaster |
 | `SIGNER_ENCRYPTION_KEY` | neynar-engine | Hex key for decrypting signer UUIDs |
 | `RETRY_INTERVAL_MS` | neynar-engine | Failed-cast retry worker interval |

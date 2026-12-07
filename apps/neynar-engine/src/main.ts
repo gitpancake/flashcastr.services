@@ -10,6 +10,7 @@ import {
   withTransaction,
   closePool,
   notifyFlashCasted,
+  type ImageUrlConfig,
 } from "@flashcastr/database";
 import { JobWorker, observeJobBacklog } from "@flashcastr/jobs";
 import { decrypt } from "@flashcastr/crypto";
@@ -33,6 +34,10 @@ const castsPublished = new Counter({
 
 const NEYNAR_API_KEY = requireEnv("NEYNAR_API_KEY");
 const SIGNER_ENCRYPTION_KEY = requireEnv("SIGNER_ENCRYPTION_KEY");
+const IMAGE_URL_CONFIG: ImageUrlConfig = {
+  apiPublicBase: requireEnv("API_PUBLIC_BASE"),
+  origin: "https://api.space-invaders.com",
+};
 
 const pool = getPool();
 const flashcastrFlashesDb = new FlashcastrFlashesDb(pool);
@@ -64,6 +69,7 @@ const flashCaster = new FlashCaster({
   castsPublished,
   promoteGateway,
   imageTier,
+  imageUrlConfig: IMAGE_URL_CONFIG,
 });
 
 // Non-retryable failures for castJobWorker's shouldRetry.

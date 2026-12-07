@@ -139,7 +139,7 @@ const healthChecks = apiHealthChecks(pool, () => subscriptionBridge?.isListening
 const startedAt = Date.now();
 
 // Start
-async function main({ onShutdown }: ServiceContext) {
+async function main({ onShutdown, log: serviceLog }: ServiceContext) {
   const b2TokenProvider = createB2TokenProvider({
     keyId: requireEnv("B2_API_KEY_ID"),
     applicationKey: requireEnv("B2_API_KEY"),
@@ -162,7 +162,7 @@ async function main({ onShutdown }: ServiceContext) {
 
   subscriptionBridge = await startSubscriptionBridge(pubsub);
 
-  registerShutdownSteps(onShutdown, { apollo: server, gaugeTimer, bridge: subscriptionBridge, closePool, log });
+  registerShutdownSteps(onShutdown, { apollo: server, gaugeTimer, bridge: subscriptionBridge, closePool, log: serviceLog });
 
   app.get(
     "/i/:flash_id",

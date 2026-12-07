@@ -22,5 +22,9 @@ export function registerShutdownSteps(
   register("postgres", closePool);
   register("subscription-bridge", () => bridge.close());
   register("gauge-updates", () => clearInterval(gaugeTimer));
-  register("apollo", () => apollo.stop());
+  register("apollo", () => {
+    // Draining can take 10s; a gauge tick must not query Postgres in that window.
+    clearInterval(gaugeTimer);
+    return apollo.stop();
+  });
 }

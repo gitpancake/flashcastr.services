@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { registerShutdownSteps } from "./lifecycle.js";
 
-function register() {
+function register(stopApollo: () => Promise<unknown> = async () => {}) {
   const calls: string[] = [];
   const steps: { name: string; run: () => Promise<void> | void }[] = [];
   const query = vi.fn();
@@ -10,7 +10,12 @@ function register() {
   const log = { info: vi.fn() };
 
   registerShutdownSteps((name, run) => steps.push({ name, run }), {
-    apollo: { stop: async () => void calls.push("apollo") },
+    apollo: {
+      stop: async () => {
+        calls.push("apollo");
+        await stopApollo();
+      },
+    },
     gaugeTimer,
     bridge: { close: async () => void calls.push("bridge") },
     closePool: async () => void calls.push("pool"),
@@ -52,9 +57,9 @@ describe("registerShutdownSteps", () => {
     ]);
   });
 
-  it("clears the gauge timer so no further gauge query runs", async () => {
+  it("runs no gauge query once shutdown starts, even while Apollo is still draining", async () => {
     vi.useFakeTimers();
-    const { query, shutdown } = register();
+    const { query, shutdown } = register(() => vi.advanceTimersByTimeAsync(5000));
 
     await shutdown();
     await vi.advanceTimersByTimeAsync(5000);

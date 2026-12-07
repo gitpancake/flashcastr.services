@@ -44,7 +44,7 @@ export class ProxyRotator {
 
       log.info(`Loaded ${this.proxies.length} proxies`);
     } catch (error) {
-      log.error("Error parsing proxy list:", error);
+      log.error("Error parsing proxy list:", (error as Error).message);
     }
   }
 

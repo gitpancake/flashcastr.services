@@ -369,6 +369,137 @@ describe("JobWorker", () => {
     await worker.close();
   });
 
+  it("survives a rejected claim and handles the job claimed on retry", async () => {
+    const job = claimedJob();
+    const claim = vi.fn(async () => [] as ClaimedFlashJob[]);
+    claim.mockRejectedValueOnce(new Error("connection timeout")).mockResolvedValueOnce([job]);
+    const handle = vi.fn(async () => undefined);
+    const worker = new JobWorker(fakeDb({ claim }) as unknown as FlashJobsDb, {
+      stage: "pin",
+      concurrency: 1,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 1000,
+      handle,
+    });
+
+    worker.start();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(handle).toHaveBeenCalledWith(job);
+    expect(worker.isRunning()).toBe(true);
+    await worker.close();
+  });
+
+  it("backs off repeated claim failures from 1s up to 30s, and resets on success", async () => {
+    const claimedAtMs: number[] = [];
+    let isDatabaseDown = true;
+    const claim = vi.fn(async () => {
+      claimedAtMs.push(Date.now());
+      if (isDatabaseDown) throw new Error("connection timeout");
+      return [] as ClaimedFlashJob[];
+    });
+    const worker = new JobWorker(fakeDb({ claim }) as unknown as FlashJobsDb, {
+      stage: "pin",
+      concurrency: 1,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 500,
+      handle: vi.fn(async () => undefined),
+    });
+    const gapsMs = () => claimedAtMs.slice(1).map((at, i) => at - claimedAtMs[i]);
+
+    worker.start();
+    await vi.advanceTimersByTimeAsync(91_000);
+    expect(gapsMs()).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+
+    isDatabaseDown = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    isDatabaseDown = true;
+    claimedAtMs.length = 0;
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(gapsMs().slice(-2)).toEqual([1000, 2000]);
+
+    await worker.close();
+  });
+
+  it("close() resolves without waiting out a claim backoff", async () => {
+    const claim = vi.fn(async (): Promise<ClaimedFlashJob[]> => {
+      throw new Error("connection timeout");
+    });
+    const worker = new JobWorker(fakeDb({ claim }) as unknown as FlashJobsDb, {
+      stage: "pin",
+      concurrency: 3,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 1000,
+      handle: vi.fn(async () => undefined),
+    });
+
+    worker.start();
+    await vi.advanceTimersByTimeAsync(31_000);
+    let isClosed = false;
+    const closing = worker.close().then(() => {
+      isClosed = true;
+    });
+    await settle();
+
+    expect(isClosed).toBe(true);
+    await closing;
+  });
+
+  it("is unhealthy after 5 consecutive claim failures and healthy again on the next success", async () => {
+    let isDatabaseDown = true;
+    const claim = vi.fn(async () => {
+      if (isDatabaseDown) throw new Error("connection timeout");
+      return [] as ClaimedFlashJob[];
+    });
+    const worker = new JobWorker(fakeDb({ claim }) as unknown as FlashJobsDb, {
+      stage: "pin",
+      concurrency: 1,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 1000,
+      handle: vi.fn(async () => undefined),
+    });
+
+    worker.start();
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(claim).toHaveBeenCalledTimes(4);
+    expect(worker.isHealthy()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(claim).toHaveBeenCalledTimes(5);
+    expect(worker.isHealthy()).toBe(false);
+
+    isDatabaseDown = false;
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(worker.isHealthy()).toBe(true);
+
+    await worker.close();
+    expect(worker.isHealthy()).toBe(false);
+  });
+
+  it("does not turn unhealthy when concurrent loops each fail once", async () => {
+    const claim = vi.fn(async () => [] as ClaimedFlashJob[]);
+    for (let loop = 0; loop < 5; loop += 1) claim.mockRejectedValueOnce(new Error("connection timeout"));
+    const worker = new JobWorker(fakeDb({ claim }) as unknown as FlashJobsDb, {
+      stage: "cast",
+      concurrency: 5,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 1000,
+      handle: vi.fn(async () => undefined),
+    });
+
+    worker.start();
+    await settle();
+
+    expect(claim).toHaveBeenCalledTimes(5);
+    expect(worker.isHealthy()).toBe(true);
+    await worker.close();
+  });
+
   it("isRunning reflects start()/close()", async () => {
     const db = fakeDb();
     const worker = new JobWorker(db as unknown as FlashJobsDb, {

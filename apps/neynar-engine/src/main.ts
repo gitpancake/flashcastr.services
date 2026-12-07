@@ -112,7 +112,7 @@ runService("neynar-engine", {
   registry,
   metricsPort: intEnv("METRICS_PORT", 9090),
   healthChecks: {
-    castJobs: () => ({ status: castJobWorker.isRunning() ? "ok" : "error" }),
+    castJobs: () => ({ status: castJobWorker.isHealthy() ? "ok" : "error" }),
     postgres: async () => {
       await pool.query("SELECT 1");
       return { status: "ok" };

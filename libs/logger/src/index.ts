@@ -62,11 +62,39 @@ export async function closeLoggers(): Promise<void> {
   await Promise.all([...openLokiDestinations].map(closeLokiDestination));
 }
 
+interface AxiosFailure extends Error {
+  isAxiosError: true;
+  code?: string;
+  status?: number;
+  response?: { status?: number };
+}
+
+function isAxiosFailure(value: unknown): value is AxiosFailure {
+  return value instanceof Error && (value as Partial<AxiosFailure>).isAxiosError === true;
+}
+
+class AxiosError extends Error {}
+
+// An AxiosError carries the request config and socket, and with them proxy
+// URLs and Authorization headers. Copy fields in; never delete fields out.
+function withoutRequestInternals(error: Error): Error {
+  if (!isAxiosFailure(error)) return error;
+  const { name, message, stack, code, status, response } = error;
+  return Object.assign(new AxiosError(message), { name, stack, code, status: response?.status ?? status });
+}
+
+function toNestedErrorFields(error: Error) {
+  const { message, stack } = error;
+  if (!isAxiosFailure(error)) return { message, stack };
+  const { code, status } = withoutRequestInternals(error) as AxiosFailure;
+  return { message, stack, code, status };
+}
+
 function serializeErrorValues(obj: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(obj).map(([key, value]) => [
       key,
-      value instanceof Error ? { message: value.message, stack: value.stack } : value,
+      value instanceof Error ? toNestedErrorFields(value) : value,
     ])
   );
 }
@@ -77,7 +105,7 @@ function toPinoArgs(args: unknown[]): [Record<string, unknown> | undefined, stri
 
   for (const arg of args) {
     if (arg instanceof Error) {
-      mergingObject = { ...mergingObject, err: arg };
+      mergingObject = { ...mergingObject, err: withoutRequestInternals(arg) };
     } else if (arg !== null && typeof arg === "object") {
       mergingObject = { ...mergingObject, ...serializeErrorValues(arg as Record<string, unknown>) };
     } else {

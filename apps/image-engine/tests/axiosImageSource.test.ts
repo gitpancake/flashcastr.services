@@ -1,0 +1,54 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createLogger } from "@flashcastr/logger";
+import { ProxyRotator } from "@flashcastr/proxy";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AxiosImageSource } from "../src/axiosImageSource.js";
+
+const URL_WITH_CREDENTIALS = /:\/\/[^/]+:[^/]+@/;
+
+let proxy: Server;
+
+beforeAll(async () => {
+  proxy = createServer();
+  proxy.on("connect", (_request, socket) => socket.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"));
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const { port } = proxy.address() as AddressInfo;
+  vi.stubEnv("PROXY_LIST", `http://proxy-user:proxy-pass@127.0.0.1:${port}`);
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+  proxy.close();
+});
+
+async function failureAfterAllRetries(download: Promise<unknown>): Promise<unknown> {
+  let isSettled = false;
+  const failure = download.catch((error: unknown) => error).finally(() => (isSettled = true));
+  while (!isSettled) {
+    await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(1000);
+  }
+  return failure;
+}
+
+describe("AxiosImageSource", () => {
+  it("fails with an error that logs its cause but no proxy credentials", async () => {
+    const source = new AxiosImageSource({ proxyRotator: new ProxyRotator() });
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+
+    const failure = await failureAfterAllRetries(source.download("https://origin.invalid/flash.jpg"));
+
+    const chunks: string[] = [];
+    createLogger("image-engine", { write: (chunk: string) => void chunks.push(chunk) }).error("Download failed:", failure);
+    const line = chunks.join("");
+    expect(JSON.parse(line).err).toMatchObject({
+      message: "Request failed with status code 502",
+      code: "ERR_BAD_RESPONSE",
+      status: 502,
+    });
+    expect(line).not.toMatch(URL_WITH_CREDENTIALS);
+    expect(line).not.toContain("proxy-pass");
+  });
+});

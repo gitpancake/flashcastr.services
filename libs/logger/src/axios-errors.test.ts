@@ -44,4 +44,8 @@ describe("logging an AxiosError from a proxied request", () => {
     expect(line).not.toMatch(URL_WITH_CREDENTIALS);
     expect(line).not.toContain("proxy-pass");
   });
+
+  it("still records the error type as AxiosError", () => {
+    expect(JSON.parse(record(failure)).err.type).toBe("AxiosError");
+  });
 });

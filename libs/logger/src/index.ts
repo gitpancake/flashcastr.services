@@ -73,12 +73,14 @@ function isAxiosFailure(value: unknown): value is AxiosFailure {
   return value instanceof Error && (value as Partial<AxiosFailure>).isAxiosError === true;
 }
 
+class AxiosError extends Error {}
+
 // An AxiosError carries the request config and socket, and with them proxy
 // URLs and Authorization headers. Copy fields in; never delete fields out.
 function withoutRequestInternals(error: Error): Error {
   if (!isAxiosFailure(error)) return error;
   const { name, message, stack, code, status, response } = error;
-  return Object.assign(new Error(message), { name, stack, code, status: response?.status ?? status });
+  return Object.assign(new AxiosError(message), { name, stack, code, status: response?.status ?? status });
 }
 
 function toNestedErrorFields(error: Error) {

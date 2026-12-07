@@ -23,6 +23,7 @@ export interface FlashCastedNotification {
   cast_hash: string | null;
   user_fid: number;
   user_username: string;
+  image_url: string | null;
 }
 
 export async function notifyFlashStored(executor: Pool | PoolClient, payload: FlashStoredPayload): Promise<void> {
@@ -46,6 +47,7 @@ export async function notifyFlashCasted(executor: Pool | PoolClient, payload: Fl
     cast_hash: payload.cast_hash,
     user_fid: payload.user_fid,
     user_username: payload.user_username,
+    image_url: payload.image_url,
   };
   await executor.query("SELECT pg_notify($1, $2)", [NOTIFY_CHANNELS.FLASH_CASTED, JSON.stringify(notification)]);
 }

@@ -81,9 +81,10 @@ function buildCursorQuery(where: WhereBuilder, limit: number, cursor: string): s
   return `${UNIFIED_FLASH_SELECT} ${where.clause()} ORDER BY COALESCE(f.timestamp, 'infinity'::timestamp) DESC, f.flash_id DESC ${where.limit(limit)}`;
 }
 
-/** Legacy LIMIT/OFFSET page: unchanged behavior for existing callers. */
-function buildPageQuery(where: WhereBuilder, limit: number, page: number | undefined): string {
-  const pagination = where.paginate(limit, pageOffset(page, limit));
+function buildPageQuery(where: WhereBuilder, limit: number, page: number | undefined): string | null {
+  const offset = pageOffset(page, limit);
+  if (offset === null) return null;
+  const pagination = where.paginate(limit, offset);
   return `${UNIFIED_FLASH_SELECT} ${where.clause()} ORDER BY f.timestamp DESC ${pagination}`;
 }
 
@@ -106,6 +107,7 @@ export function createUnifiedFlashResolvers(pool: Pool, imageUrlConfig: ImageUrl
         const query = args.cursor
           ? buildCursorQuery(where, limit, args.cursor)
           : buildPageQuery(where, limit, args.page);
+        if (query === null) return [];
 
         const result = await pool.query<UnifiedFlashRow>(query, where.params);
         return result.rows.map((row) => mapRow(row, imageUrlConfig));

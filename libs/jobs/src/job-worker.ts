@@ -23,10 +23,17 @@ export interface JobWorkerOptions {
 
 const DEFAULT_RETRY_BASE_DELAY_MS = 1000;
 const DEFAULT_RETRY_MAX_DELAY_MS = 30000;
+const CLAIM_RETRY_BASE_DELAY_MS = 1000;
+const CLAIM_RETRY_MAX_DELAY_MS = 30000;
+const UNHEALTHY_AFTER_CLAIM_FAILURES = 5;
 
 // JS's actual max valid Date timestamp (±8,640,000,000,000,000ms from epoch) —
 // used as a "never reclaim this job naturally" sentinel for dead jobs.
 const NEVER_RETRY_AT_MS = 8_640_000_000_000_000;
+
+function exponentialDelayMs(attempt: number, baseDelayMs: number, maxDelayMs: number): number {
+  return Math.min(baseDelayMs * Math.pow(2, attempt - 1), maxDelayMs);
+}
 
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -44,6 +51,7 @@ function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
 export class JobWorker {
   private running = false;
   private paused = false;
+  private isClaimFailing = false;
   private loops: Promise<void>[] = [];
   // Aborted by close(), so a loop parked in its idle sleep (no job claimed /
   // paused) wakes up right away instead of blocking close() until the next
@@ -63,12 +71,17 @@ export class JobWorker {
     // orphaned batch finishes.
     if (this.running) return;
     this.running = true;
+    this.isClaimFailing = false;
     this.stopController = new AbortController();
     this.loops = Array.from({ length: this.options.concurrency }, () => this.runLoop());
   }
 
   isRunning(): boolean {
     return this.running;
+  }
+
+  isHealthy(): boolean {
+    return this.running && !this.isClaimFailing;
   }
 
   pause(): void {
@@ -90,13 +103,27 @@ export class JobWorker {
   }
 
   private async runLoop(): Promise<void> {
+    let consecutiveClaimFailures = 0;
     while (this.running) {
       if (this.paused) {
         await this.idleWait();
         continue;
       }
 
-      const [job] = await this.db.claim(this.options.stage, 1, this.options.leaseMs, this.options.maxAttempts);
+      let job: ClaimedFlashJob | undefined;
+      try {
+        [job] = await this.db.claim(this.options.stage, 1, this.options.leaseMs, this.options.maxAttempts);
+        consecutiveClaimFailures = 0;
+        this.isClaimFailing = false;
+      } catch (claimErr) {
+        consecutiveClaimFailures += 1;
+        if (consecutiveClaimFailures >= UNHEALTHY_AFTER_CLAIM_FAILURES) this.isClaimFailing = true;
+        log.error(`[JobWorker] Failed to claim a ${this.options.stage} job:`, claimErr);
+        const delayMs = exponentialDelayMs(consecutiveClaimFailures, CLAIM_RETRY_BASE_DELAY_MS, CLAIM_RETRY_MAX_DELAY_MS);
+        await sleepUnlessAborted(delayMs, this.stopController.signal);
+        continue;
+      }
+
       if (!job) {
         await this.idleWait();
         continue;
@@ -141,7 +168,7 @@ export class JobWorker {
 
     const baseDelayMs = this.options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
     const maxDelayMs = this.options.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS;
-    const delay = Math.min(baseDelayMs * Math.pow(2, job.attempts - 1), maxDelayMs);
+    const delay = exponentialDelayMs(job.attempts, baseDelayMs, maxDelayMs);
     await this.db.fail(job.flash_id, job.stage, error.message, Date.now() + delay, job.attempts);
   }
 }

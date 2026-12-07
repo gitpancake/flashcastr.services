@@ -177,7 +177,7 @@ runService("image-engine", {
   registry,
   metricsPort: intEnv("METRICS_PORT", 9093),
   healthChecks: {
-    pinJobs: () => ({ status: jobWorker.isRunning() ? "ok" : "error" }),
+    pinJobs: () => ({ status: jobWorker.isHealthy() ? "ok" : "error" }),
     ipfs: () => ({ status: ipfsBreaker.state === "closed" ? "ok" : "degraded", message: `circuit ${ipfsBreaker.state}` }),
     postgres: async () => {
       await pool.query("SELECT 1");

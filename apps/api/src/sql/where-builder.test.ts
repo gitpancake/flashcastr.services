@@ -59,4 +59,10 @@ describe("pageOffset", () => {
     expect(pageOffset(0, 20)).toBe(0);
     expect(pageOffset(3, 20)).toBe(40);
   });
+
+  it("allows an offset of exactly 10,000 and returns null above it", () => {
+    expect(pageOffset(501, 20)).toBe(10_000);
+    expect(pageOffset(10_002, 1)).toBeNull();
+    expect(pageOffset(502, 20)).toBeNull();
+  });
 });

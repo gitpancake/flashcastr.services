@@ -56,7 +56,9 @@ export function createFlashResolvers(pool: Pool, imageUrlConfig: ImageUrlConfig)
         const limit = clampLimit(args.limit, DEFAULT_LIMIT);
         const claimedWhere = new WhereBuilder().eq("ff.user_fid", args.fid).eq("ff.user_username", args.username);
         const where = claimedWhere.sibling().eqIgnoreCase("f.city", args.city);
-        const pagination = where.paginate(limit, pageOffset(args.page, limit));
+        const offset = pageOffset(args.page, limit);
+        if (offset === null) return [];
+        const pagination = where.paginate(limit, offset);
 
         const result = await pool.query(
           `WITH claimed AS MATERIALIZED (SELECT ff.* FROM ${CLAIMED_FLASHES_SOURCE} ${claimedWhere.clause()})
@@ -71,7 +73,9 @@ export function createFlashResolvers(pool: Pool, imageUrlConfig: ImageUrlConfig)
       globalFlashes: async (_: unknown, args: { page?: number; limit?: number; city?: string; player?: string }) => {
         const limit = clampLimit(args.limit, DEFAULT_LIMIT);
         const where = new WhereBuilder().eqIgnoreCase("city", args.city).eqIgnoreCase("player", args.player);
-        const pagination = where.paginate(limit, pageOffset(args.page, limit));
+        const offset = pageOffset(args.page, limit);
+        if (offset === null) return [];
+        const pagination = where.paginate(limit, offset);
 
         const result = await pool.query(
           `${GLOBAL_FLASH_SELECT} ${where.clause()} ORDER BY flashes.timestamp DESC ${pagination}`,

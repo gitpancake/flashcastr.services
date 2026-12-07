@@ -1,5 +1,6 @@
 export const DEFAULT_PAGE = 1;
 export const MAX_LIMIT = 500;
+export const MAX_PAGE_OFFSET = 10_000;
 
 function isBlank(value: unknown): boolean {
   return value === undefined || value === null || value === "";
@@ -11,9 +12,10 @@ export function clampLimit(limit: number | undefined, fallback: number, max = MA
   return Math.min(Math.max(1, Math.trunc(requested)), max);
 }
 
-export function pageOffset(page: number | undefined, limit: number): number {
+export function pageOffset(page: number | undefined, limit: number): number | null {
   const validPage = Math.max(DEFAULT_PAGE, Math.trunc(page ?? DEFAULT_PAGE));
-  return (validPage - 1) * limit;
+  const offset = (validPage - 1) * limit;
+  return offset > MAX_PAGE_OFFSET ? null : offset;
 }
 
 /**

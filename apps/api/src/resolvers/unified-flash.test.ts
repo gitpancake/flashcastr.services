@@ -61,6 +61,25 @@ describe("unifiedFlashes legacy page mode (unchanged)", () => {
   });
 });
 
+describe("unifiedFlashes page depth", () => {
+  it("still queries at an offset of exactly 10,000", async () => {
+    const pool = fakePool([fakeRow()]);
+    const resolvers = createUnifiedFlashResolvers(pool as any, imageUrlConfig);
+
+    await resolvers.Query.unifiedFlashes(null, { page: 251, limit: 40 });
+
+    expect(pool.query.mock.calls[0][1]).toEqual([40, 10_000]);
+  });
+
+  it("returns an empty page past the offset cap without querying", async () => {
+    const pool = fakePool([fakeRow()]);
+    const resolvers = createUnifiedFlashResolvers(pool as any, imageUrlConfig);
+
+    await expect(resolvers.Query.unifiedFlashes(null, { page: 100_000, limit: 40 })).resolves.toEqual([]);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+});
+
 describe("unifiedFlashes cursor mode", () => {
   it("decodes the cursor, uses keyset WHERE + ORDER, and issues no OFFSET", async () => {
     const pool = fakePool([fakeRow()]);
@@ -86,8 +105,9 @@ describe("unifiedFlashes cursor mode", () => {
     const resolvers = createUnifiedFlashResolvers(pool as any, imageUrlConfig);
     const cursor = encodeFlashCursor(null, "999");
 
-    await resolvers.Query.unifiedFlashes(null, { cursor, page: 40, limit: 5 });
+    await resolvers.Query.unifiedFlashes(null, { cursor, page: 100_000, limit: 5 });
 
+    expect(pool.query).toHaveBeenCalledTimes(1);
     const [sql] = pool.query.mock.calls[0];
     expect(sql).not.toContain("OFFSET");
   });

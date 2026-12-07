@@ -44,6 +44,14 @@ function fakePool(rows: Record<string, unknown>[]) {
 }
 
 describe("globalFlashes", () => {
+  it("returns an empty page past the offset cap without querying", async () => {
+    const pool = fakePool([fakeGlobalRow()]);
+    const resolvers = createFlashResolvers(pool as any, imageUrlConfig);
+
+    await expect(resolvers.Query.globalFlashes(null, { page: 100_000, limit: 40 })).resolves.toEqual([]);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
   it("selects image_tier", async () => {
     const pool = fakePool([fakeGlobalRow()]);
     const resolvers = createFlashResolvers(pool as any, imageUrlConfig);
@@ -254,5 +262,26 @@ describe("flash (by id)", () => {
     expect(byId.sql).toContain("INNER JOIN flashcastr_users fu ON ff.user_fid = fu.fid");
     expect(byId.sql).toContain("INNER JOIN flashes f ON ff.flash_id = f.flash_id WHERE ff.id = $1");
     expect(byId.params).toEqual([7]);
+  });
+});
+
+describe("flashes page depth", () => {
+  it("returns an empty page past the offset cap without querying", async () => {
+    const pool = fakePool([fakeFlashcastrRow()]);
+    const resolvers = createFlashResolvers(pool as any, imageUrlConfig);
+
+    await expect(resolvers.Query.flashes(null, { page: 100_000, limit: 40 })).resolves.toEqual([]);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(["flashes", "globalFlashes"] as const)("%s at the offset cap", (query) => {
+  it("still queries at an offset of exactly 10,000", async () => {
+    const pool = fakePool([]);
+    const resolvers = createFlashResolvers(pool as any, imageUrlConfig);
+
+    await resolvers.Query[query](null, { page: 251, limit: 40 });
+
+    expect(pool.query.mock.calls[0][1]).toEqual([40, 10_000]);
   });
 });

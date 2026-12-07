@@ -1,4 +1,10 @@
-import type { FailedCastRow, FlashcastrFlashesDb, FlashcastrUsersDb } from "@flashcastr/database";
+import {
+  buildImageUrl,
+  type FailedCastRow,
+  type FlashcastrFlashesDb,
+  type FlashcastrUsersDb,
+  type ImageUrlConfig,
+} from "@flashcastr/database";
 import { createLogger } from "@flashcastr/logger";
 import type { Counter } from "@flashcastr/metrics";
 import type { FlashCastedPayload, FlashcastrFlash } from "@flashcastr/shared-types";
@@ -41,6 +47,7 @@ export interface FlashCasterOptions {
   readonly castsPublished?: Counter<string>;
   readonly promoteGateway: PromoteGateway;
   readonly imageTier: ImageTierStore;
+  readonly imageUrlConfig: ImageUrlConfig;
 }
 
 export class FlashCaster {
@@ -52,6 +59,7 @@ export class FlashCaster {
   private readonly castsPublished: Counter<string> | undefined;
   private readonly promoteGateway: PromoteGateway;
   private readonly imageTier: ImageTierStore;
+  private readonly imageUrlConfig: ImageUrlConfig;
 
   constructor(options: FlashCasterOptions) {
     this.users = options.users;
@@ -62,6 +70,7 @@ export class FlashCaster {
     this.castsPublished = options.castsPublished;
     this.promoteGateway = options.promoteGateway;
     this.imageTier = options.imageTier;
+    this.imageUrlConfig = options.imageUrlConfig;
   }
 
   async handle(flash: CastableFlash): Promise<FlashCastedPayload | null> {
@@ -129,6 +138,8 @@ export class FlashCaster {
       await this.flashes.updateCastHash(flash.flash_id, castHash);
     }
 
+    const hasPinataImage = !flash.image_tier && Boolean(flash.ipfs_cid);
+
     return {
       flash_id: flash.flash_id,
       img: flash.img,
@@ -138,12 +149,10 @@ export class FlashCaster {
       timestamp: flash.timestamp,
       flash_count: flash.flash_count,
       ipfs_cid: flash.ipfs_cid,
-      ipfs_url: flash.ipfs_cid ? `${PINATA_GATEWAY}/${flash.ipfs_cid}` : "",
+      ipfs_url: hasPinataImage ? `${PINATA_GATEWAY}/${flash.ipfs_cid}` : "",
       db_flash_id: flash.flash_id,
       stored_at: Date.now(),
-      // Not computed here: notifyFlashCasted doesn't read image_url off this
-      // payload today (only notifyFlashStored does, see libs/database/src/notify.ts).
-      image_url: null,
+      image_url: buildImageUrl(flash, this.imageUrlConfig),
       cast_hash: castHash,
       user_fid: appUser.fid,
       user_username: neynarUser.username,

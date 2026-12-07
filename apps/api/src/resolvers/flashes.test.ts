@@ -174,3 +174,85 @@ describe("player lookups", () => {
     expect(pool.query).not.toHaveBeenCalled();
   });
 });
+
+async function builtQuery(run: (resolvers: ReturnType<typeof createFlashResolvers>) => Promise<unknown>) {
+  const pool = fakePool([fakeFlashcastrRow()]);
+  await run(createFlashResolvers(pool as any, imageUrlConfig));
+  const [rawSql, params] = pool.query.mock.calls[0];
+  const sql = String(rawSql).replace(/\s+/g, " ").trim();
+  const [claimed, page] = sql.split(") SELECT ");
+  return { sql, claimed, page, params };
+}
+
+describe("flashes query plan", () => {
+  it("starts from the claimed flashes in a materialized CTE", async () => {
+    const { claimed, page } = await builtQuery((r) => r.Query.flashes(null, {}));
+
+    expect(claimed).toContain("WITH claimed AS MATERIALIZED");
+    expect(claimed).toContain("FROM flashcastr_flashes ff INNER JOIN flashcastr_users fu ON ff.user_fid = fu.fid");
+    expect(page).toContain("FROM claimed ff INNER JOIN flashes f ON ff.flash_id = f.flash_id");
+  });
+});
+
+describe("flashes filters", () => {
+  const byFid = "ff.user_fid = $1";
+  const cases = [
+    { args: {}, claimedWhere: "", pageWhere: "", params: [20, 0] },
+    { args: { fid: 42 }, claimedWhere: `WHERE ${byFid}`, pageWhere: "", params: [42, 20, 0] },
+    { args: { username: "bob" }, claimedWhere: "WHERE ff.user_username = $1", pageWhere: "", params: ["bob", 20, 0] },
+    { args: { city: "Paris" }, claimedWhere: "", pageWhere: "WHERE LOWER(f.city) = LOWER($1)", params: ["Paris", 20, 0] },
+    {
+      args: { fid: 42, username: "bob" },
+      claimedWhere: `WHERE ${byFid} AND ff.user_username = $2`,
+      pageWhere: "",
+      params: [42, "bob", 20, 0],
+    },
+    {
+      args: { fid: 42, city: "Paris" },
+      claimedWhere: `WHERE ${byFid}`,
+      pageWhere: "WHERE LOWER(f.city) = LOWER($2)",
+      params: [42, "Paris", 20, 0],
+    },
+    {
+      args: { username: "bob", city: "Paris" },
+      claimedWhere: "WHERE ff.user_username = $1",
+      pageWhere: "WHERE LOWER(f.city) = LOWER($2)",
+      params: ["bob", "Paris", 20, 0],
+    },
+    {
+      args: { fid: 42, username: "bob", city: "Paris", page: 3, limit: 5 },
+      claimedWhere: `WHERE ${byFid} AND ff.user_username = $2`,
+      pageWhere: "WHERE LOWER(f.city) = LOWER($3)",
+      params: [42, "bob", "Paris", 5, 10],
+    },
+  ];
+
+  it.each(cases)("filters $args on the right side of the CTE", async ({ args, claimedWhere, pageWhere, params }) => {
+    const query = await builtQuery((r) => r.Query.flashes(null, args));
+
+    expect(query.claimed.match(/WHERE .*$/)?.[0] ?? "").toBe(claimedWhere);
+    expect(query.page.match(/WHERE .*?(?= ORDER BY)/)?.[0] ?? "").toBe(pageWhere);
+    expect(query.params).toEqual(params);
+  });
+});
+
+describe("flashes ordering", () => {
+  it("breaks timestamp ties by flash_id so pages never overlap", async () => {
+    const { page } = await builtQuery((r) => r.Query.flashes(null, {}));
+
+    expect(page).toContain("ORDER BY f.timestamp DESC, f.flash_id DESC LIMIT");
+  });
+});
+
+describe("flash (by id)", () => {
+  it("looks up one claimed flash by id with the same columns as the feed", async () => {
+    const byId = await builtQuery((r) => r.Query.flash(null, { id: 7 }));
+    const feed = await builtQuery((r) => r.Query.flashes(null, {}));
+    const feedColumns = feed.page.split(" FROM claimed ")[0];
+
+    expect(byId.sql.startsWith(`SELECT ${feedColumns} FROM flashcastr_flashes ff`)).toBe(true);
+    expect(byId.sql).toContain("INNER JOIN flashcastr_users fu ON ff.user_fid = fu.fid");
+    expect(byId.sql).toContain("INNER JOIN flashes f ON ff.flash_id = f.flash_id WHERE ff.id = $1");
+    expect(byId.params).toEqual([7]);
+  });
+});

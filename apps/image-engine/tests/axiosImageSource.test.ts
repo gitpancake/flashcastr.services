@@ -1,9 +1,11 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { createLogger } from "@flashcastr/logger";
 import { ProxyRotator } from "@flashcastr/proxy";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { AxiosImageSource } from "../src/axiosImageSource.js";
+import { AxiosImageSource, DOWNLOAD_ATTEMPT_DEADLINE_MS } from "../src/axiosImageSource.js";
+import { fakeableAbortSignalTimeout } from "./hangingUpload.js";
 
 const URL_WITH_CREDENTIALS = /:\/\/[^/]+:[^/]+@/;
 
@@ -50,5 +52,34 @@ describe("AxiosImageSource", () => {
     });
     expect(line).not.toMatch(URL_WITH_CREDENTIALS);
     expect(line).not.toContain("proxy-pass");
+  });
+});
+
+describe("AxiosImageSource against a proxy that never answers CONNECT", () => {
+  it("gives up on each attempt after DOWNLOAD_ATTEMPT_DEADLINE_MS", async () => {
+    let connects = 0;
+    const sockets: Duplex[] = [];
+    const silentProxy = createServer();
+    silentProxy.on("connect", (_request, socket) => {
+      connects += 1;
+      sockets.push(socket);
+    });
+    await new Promise<void>((resolve) => silentProxy.listen(0, "127.0.0.1", resolve));
+    vi.stubEnv("PROXY_LIST", `http://127.0.0.1:${(silentProxy.address() as AddressInfo).port}`);
+    const source = new AxiosImageSource({ proxyRotator: new ProxyRotator() });
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const timeoutSignal = fakeableAbortSignalTimeout();
+    try {
+      const failure = await failureAfterAllRetries(source.download("https://origin.invalid/flash.jpg"));
+
+      expect(failure).toMatchObject({ code: "ERR_CANCELED" });
+      expect(timeoutSignal).toHaveBeenCalledWith(DOWNLOAD_ATTEMPT_DEADLINE_MS);
+      expect(connects).toBeGreaterThan(0);
+    } finally {
+      timeoutSignal.mockRestore();
+      vi.useRealTimers();
+      sockets.forEach((socket) => socket.destroy());
+      silentProxy.close();
+    }
   });
 });

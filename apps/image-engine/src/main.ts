@@ -5,7 +5,7 @@ import { getPool, PostgresFlashesDb, FlashJobsDb, closePool } from "@flashcastr/
 import { JobWorker, observeJobBacklog } from "@flashcastr/jobs";
 import { createMetricsRegistry, Counter, Gauge } from "@flashcastr/metrics";
 import { runService } from "@flashcastr/runtime";
-import { CircuitBreaker, type CircuitState } from "@flashcastr/resilience";
+import type { CircuitState } from "@flashcastr/resilience";
 import { createLogger } from "@flashcastr/logger";
 import { requireEnv, intEnv, optionalEnv } from "@flashcastr/config";
 import { ProxyRotator } from "@flashcastr/proxy";
@@ -18,6 +18,8 @@ import {
   PostgresPinCompletionPort,
   type PinCompletionPort,
 } from "./imagePinner.js";
+import { DEFAULT_PIN_JOB_LEASE_MS, PIN_JOB_BACKOFF } from "./pinBudget.js";
+import { buildPinBreaker } from "./pinBreaker.js";
 import type { Pinner } from "./pinner.js";
 
 const log = createLogger("image-engine");
@@ -85,19 +87,17 @@ const circuitBreakerState = new Gauge({
 
 const CIRCUIT_GAUGE_VALUE: Record<CircuitState, number> = { closed: 0, open: 1, "half-open": 2 };
 
-// Declared before the breaker so onStateChange can reference it — the
-// breaker only fires onStateChange at runtime, after the module (and thus
-// pinJobWorker below) has finished initializing.
+// Declared before the breaker so it can reference the worker — it only pauses
+// or resumes at runtime, after pinJobWorker below has been assigned.
 let pinJobWorker: JobWorker | undefined;
 
-const ipfsBreaker = new CircuitBreaker({
+const ipfsBreaker = buildPinBreaker({
   failureThreshold: IPFS_FAILURE_THRESHOLD,
   openDurationMs: IPFS_OPEN_DURATION_MS,
+  worker: { pause: () => pinJobWorker?.pause(), resume: () => pinJobWorker?.resume() },
   onStateChange: (state) => {
     circuitBreakerState.set(CIRCUIT_GAUGE_VALUE[state]);
     log.warn(`IPFS circuit breaker ${state}`);
-    if (state === "open") pinJobWorker?.pause();
-    else pinJobWorker?.resume();
   },
 });
 
@@ -146,10 +146,11 @@ const PIN_JOB_MAX_ATTEMPTS = intEnv("CONSUMER_MAX_ATTEMPTS", 10);
 const jobWorker = new JobWorker(flashJobsDb, {
   stage: "pin",
   concurrency: intEnv("CONSUMER_CONCURRENCY", 1),
-  leaseMs: intEnv("PIN_JOB_LEASE_MS", 60000),
+  leaseMs: intEnv("PIN_JOB_LEASE_MS", DEFAULT_PIN_JOB_LEASE_MS),
   maxAttempts: PIN_JOB_MAX_ATTEMPTS,
   pollIntervalMs: intEnv("PIN_JOB_POLL_INTERVAL_MS", 1000),
   shouldRetry: () => true,
+  ...PIN_JOB_BACKOFF,
   handle: async (job) => {
     const flash: FlashReceivedPayload = {
       flash_id: job.flash_id,

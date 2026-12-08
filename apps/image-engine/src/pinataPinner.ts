@@ -2,6 +2,7 @@ import axios from "axios";
 import { withRetry } from "@flashcastr/resilience";
 import type { DownloadedImage } from "./imageSource.js";
 import type { Pinner } from "./pinner.js";
+import { PIN_ATTEMPT_TIMEOUT_MS, PIN_RETRY } from "./pinBudget.js";
 
 const PINATA_PIN_URL = "https://api.pinata.cloud/pinning/pinFileToIPFS";
 
@@ -13,12 +14,7 @@ export class PinataPinner implements Pinner {
   constructor(private readonly options: PinataPinnerOptions) {}
 
   pin(image: DownloadedImage, filename: string): Promise<string> {
-    return withRetry(() => this.pinOnce(image, filename), {
-      maxAttempts: 6,
-      baseDelayMs: 10000,
-      maxDelayMs: 200000,
-      jitterMs: 1000,
-    });
+    return withRetry(() => this.pinOnce(image, filename), PIN_RETRY);
   }
 
   private async pinOnce(image: DownloadedImage, filename: string): Promise<string> {
@@ -29,7 +25,7 @@ export class PinataPinner implements Pinner {
 
     const response = await axios.post(PINATA_PIN_URL, formData, {
       headers: { Authorization: `Bearer ${this.options.jwt}`, "Content-Type": "multipart/form-data" },
-      timeout: 60000,
+      signal: AbortSignal.timeout(PIN_ATTEMPT_TIMEOUT_MS),
       validateStatus: (status) => status < 500,
     });
 

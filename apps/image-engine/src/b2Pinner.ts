@@ -3,6 +3,7 @@ import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { withRetry } from "@flashcastr/resilience";
 import type { DownloadedImage } from "./imageSource.js";
 import type { Pinner } from "./pinner.js";
+import { PIN_ATTEMPT_TIMEOUT_MS, PIN_RETRY } from "./pinBudget.js";
 
 export interface B2PinnerOptions {
   readonly endpoint: string;
@@ -19,17 +20,13 @@ export class B2Pinner implements Pinner {
     this.client = new S3Client({
       endpoint: options.endpoint,
       region: options.region,
+      maxAttempts: 1,
       credentials: { accessKeyId: options.keyId, secretAccessKey: options.applicationKey },
     });
   }
 
   pin(image: DownloadedImage, _filename: string): Promise<string> {
-    return withRetry(() => this.pinOnce(image), {
-      maxAttempts: 6,
-      baseDelayMs: 10000,
-      maxDelayMs: 200000,
-      jitterMs: 1000,
-    });
+    return withRetry(() => this.pinOnce(image), PIN_RETRY);
   }
 
   private async pinOnce(image: DownloadedImage): Promise<string> {
@@ -42,7 +39,8 @@ export class B2Pinner implements Pinner {
         Key: `feed/${hash}`,
         Body: Buffer.from(image.data),
         ContentType: image.contentType,
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(PIN_ATTEMPT_TIMEOUT_MS) }
     );
     return hash;
   }

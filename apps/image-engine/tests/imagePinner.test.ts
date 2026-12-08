@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+import { S3Client } from "@aws-sdk/client-s3";
 import { CircuitBreaker } from "@flashcastr/resilience";
 import { TransientError } from "@flashcastr/jobs";
 import type { FlashReceivedPayload } from "@flashcastr/shared-types";
 import type { DownloadedImage, ImageSource } from "../src/imageSource.js";
 import type { Pinner } from "../src/pinner.js";
 import { ImagePinner } from "../src/imagePinner.js";
+import { B2Pinner } from "../src/b2Pinner.js";
+import { fakeableAbortSignalTimeout, hangUntilAborted } from "./hangingUpload.js";
 
 const CORRELATION_ID = "corr-1";
 
@@ -99,6 +102,31 @@ describe("ImagePinner", () => {
     await expect(imagePinner.handle(buildFlash(), CORRELATION_ID)).rejects.toThrow("pin failed after retries");
     expect(breaker.failures).toBe(1);
     expect(pinner.pin).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a hanging upload to the breaker as one failure, within 45s", async () => {
+    vi.useFakeTimers();
+    const timeoutSignal = fakeableAbortSignalTimeout();
+    const send = vi.spyOn(S3Client.prototype, "send").mockImplementation(hangUntilAborted as never);
+    try {
+      const pinner = new B2Pinner({
+        endpoint: "https://s3.example.test",
+        region: "us-west-004",
+        bucket: "bucket",
+        keyId: "key-id",
+        applicationKey: "app-key",
+      });
+      const { imagePinner, breaker } = buildImagePinner({ pinner });
+
+      const handled = expect(imagePinner.handle(buildFlash(), CORRELATION_ID)).rejects.toThrow("aborted");
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(breaker.failures).toBe(1);
+      await handled;
+    } finally {
+      send.mockRestore();
+      timeoutSignal.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("completes the pin through the completion port and increments the ipfsUploads counter on success", async () => {

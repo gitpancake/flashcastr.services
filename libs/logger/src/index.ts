@@ -21,7 +21,8 @@ function parseLokiUrl(raw: string): {
     parsed.username = "";
     parsed.password = "";
   }
-  return { host: parsed.toString().replace(/\/$/, ""), basicAuth };
+  const host = parsed.toString().replace(/\/$/, "");
+  return basicAuth ? { host, basicAuth } : { host };
 }
 
 interface LokiDestination {
@@ -33,10 +34,8 @@ function createLokiDestination(): LokiDestination | null {
   const raw = getLokiUrl();
   if (!raw) return null;
 
-  const { host, basicAuth } = parseLokiUrl(raw);
   const stream = pinoLoki({
-    host,
-    basicAuth,
+    ...parseLokiUrl(raw),
     propsToLabels: ["service", "level"],
     batching: { interval: 2 },
   });
@@ -77,10 +76,12 @@ class AxiosError extends Error {}
 
 // An AxiosError carries the request config and socket, and with them proxy
 // URLs and Authorization headers. Copy fields in; never delete fields out.
-function withoutRequestInternals(error: Error): Error {
+export function withoutRequestInternals(error: Error): Error {
   if (!isAxiosFailure(error)) return error;
   const { name, message, stack, code, status, response } = error;
-  return Object.assign(new AxiosError(message), { name, stack, code, status: response?.status ?? status });
+  const scrubbed = Object.assign(new AxiosError(message), { name, code, status: response?.status ?? status });
+  if (stack !== undefined) scrubbed.stack = stack;
+  return scrubbed;
 }
 
 function toNestedErrorFields(error: Error) {

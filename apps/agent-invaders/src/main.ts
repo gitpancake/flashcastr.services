@@ -1,6 +1,7 @@
 import { assembleApplication, verifySigner } from "./application.js";
 import { loadEnv } from "./config/env.js";
 import { startHttpServer } from "./inbound/httpServer.js";
+import { launchAgent } from "./launchAgent.js";
 import { createLogger } from "./logging/logger.js";
 import { DailyScheduler } from "./scheduling/dailyScheduler.js";
 
@@ -33,7 +34,4 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => void stop("SIGINT"));
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+void launchAgent(main);

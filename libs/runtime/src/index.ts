@@ -1,3 +1,4 @@
+import { flushErrorReports, reportError, startErrorReporting } from "@flashcastr/error-reporting";
 import { createLogger, type Logger } from "@flashcastr/logger";
 import { startMetricsServer, type Registry } from "@flashcastr/metrics";
 import type { HealthCheck } from "@flashcastr/health";
@@ -25,12 +26,13 @@ interface ShutdownStep {
  * ordered shutdown on signals, and a logged exit on unhandled errors.
  */
 export function runService(name: string, options: RunServiceOptions): void {
+  startErrorReporting(name);
   const log = createLogger(name);
   const steps: ShutdownStep[] = [];
   let exiting = false;
 
   const exit = async (code: number): Promise<never> => {
-    await log.flush();
+    await Promise.all([log.flush(), flushErrorReports()]);
     process.exit(code);
   };
 
@@ -43,6 +45,7 @@ export function runService(name: string, options: RunServiceOptions): void {
         await step.run();
       } catch (err) {
         log.error(`Shutdown step "${step.name}" failed:`, err);
+        reportError(err, { shutdown_step: step.name });
       }
     }
     await exit(0);
@@ -52,10 +55,12 @@ export function runService(name: string, options: RunServiceOptions): void {
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("unhandledRejection", (reason) => {
     log.error("Unhandled promise rejection:", reason);
+    reportError(reason);
     void exit(1);
   });
   process.on("uncaughtException", (err) => {
     log.error("Uncaught exception:", err);
+    reportError(err);
     void exit(1);
   });
 
@@ -70,6 +75,7 @@ export function runService(name: string, options: RunServiceOptions): void {
     .then(() => log.info(`${name} started`))
     .catch((err) => {
       log.error(`${name} failed to start:`, err);
+      reportError(err);
       void exit(1);
     });
 }

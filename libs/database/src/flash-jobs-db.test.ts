@@ -217,7 +217,8 @@ describe.skipIf(!process.env.DATABASE_URL)("FlashJobsDb", () => {
     expect(new Date(afterStaleDefer.rows[0].next_attempt_at).getTime()).toBe(liveNextAttemptAt);
 
     // Worker A's stale fail() and complete() calls are equally inert.
-    await db.fail(flash.flash_id, "pin", "stale failure", Date.now() - 1000, staleAttempts);
+    const staleFailed = await db.fail(flash.flash_id, "pin", "stale failure", Date.now() - 1000, staleAttempts);
+    expect(staleFailed).toBe(false);
     const afterStaleFail = await pool.query(
       "SELECT * FROM flash_jobs WHERE flash_id = $1 AND stage = $2",
       [flash.flash_id, "pin"]

@@ -16,9 +16,10 @@ RUN npx esbuild apps/flash-engine/src/main.ts \
   --target=node22 \
   --banner:js="import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);" \
   --external:pg \
+  --external:@sentry/node \
   --outfile=/app/dist/main.js
 
-RUN mkdir -p /app/runtime && node -e "require('fs').writeFileSync('/app/runtime/package.json', JSON.stringify({ type: 'module', private: true, dependencies: { pg: '^8.16.3' } }, null, 2))"
+RUN mkdir -p /app/runtime && node -e "require('fs').writeFileSync('/app/runtime/package.json', JSON.stringify({ type: 'module', private: true, dependencies: { pg: '^8.16.3', '@sentry/node': '11.26.0' } }, null, 2))"
 RUN npm install --omit=dev --prefix /app/runtime
 
 FROM node:22.23.4-slim

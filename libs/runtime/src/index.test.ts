@@ -6,6 +6,13 @@ const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), flush: vi.fn(asyn
 vi.mock("@flashcastr/logger", () => ({ createLogger: () => log }));
 vi.mock("@flashcastr/metrics", () => ({ startMetricsServer: vi.fn() }));
 
+const errorReporting = vi.hoisted(() => ({
+  startErrorReporting: vi.fn(),
+  reportError: vi.fn(),
+  flushErrorReports: vi.fn(async () => undefined),
+}));
+vi.mock("@flashcastr/error-reporting", () => errorReporting);
+
 const handlers = new Map<string | symbol, (arg?: unknown) => void>();
 let exit: ReturnType<typeof vi.fn>;
 
@@ -79,6 +86,68 @@ describe("runService", () => {
 
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
     expect(log.error).toHaveBeenCalledWith("Unhandled promise rejection:", reason);
+    expect(wasFlushedAtExit).toBe(true);
+  });
+
+  it("starts error reporting under the service name", () => {
+    startService(async () => undefined);
+
+    expect(errorReporting.startErrorReporting).toHaveBeenCalledWith("test-service");
+  });
+
+  it("reports an unhandled rejection", async () => {
+    const reason = new Error("claim failed");
+    startService(async () => undefined);
+
+    handlers.get("unhandledRejection")!(reason);
+
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+    expect(errorReporting.reportError).toHaveBeenCalledWith(reason);
+  });
+
+  it("reports an uncaught exception", async () => {
+    const failure = new Error("socket exploded");
+    startService(async () => undefined);
+
+    handlers.get("uncaughtException")!(failure);
+
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+    expect(errorReporting.reportError).toHaveBeenCalledWith(failure);
+  });
+
+  it("reports a failed start", async () => {
+    const failure = new Error("DATABASE_URL is required");
+    startService(() => Promise.reject(failure));
+
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+    expect(errorReporting.reportError).toHaveBeenCalledWith(failure);
+  });
+
+  it("reports a failed shutdown step with the step name", async () => {
+    const failure = new Error("worker will not close");
+    startService(async (ctx) => {
+      ctx.onShutdown("worker", () => Promise.reject(failure));
+    });
+
+    handlers.get("SIGTERM")!();
+
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+    expect(errorReporting.reportError).toHaveBeenCalledWith(failure, { shutdown_step: "worker" });
+  });
+
+  it("flushes error reports before exiting", async () => {
+    let isFlushed = false;
+    errorReporting.flushErrorReports.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      isFlushed = true;
+    });
+    let wasFlushedAtExit = false;
+    exit.mockImplementation(() => {
+      wasFlushedAtExit = isFlushed;
+    });
+    startService(() => Promise.reject(new Error("boom")));
+
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
     expect(wasFlushedAtExit).toBe(true);
   });
 });

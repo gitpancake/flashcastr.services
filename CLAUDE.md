@@ -1,19 +1,19 @@
 # flashcastr.services
 
-npm-workspaces monorepo: 3 pipeline engines, 1 GraphQL API, 1 LangGraph agent, 11 shared libs.
+npm-workspaces monorepo: 3 pipeline engines, 1 GraphQL API, 1 LangGraph agent, 12 shared libs.
 
 **Epic `postgres-job-pipeline` is complete.** RabbitMQ has been fully removed. Engines now coordinate through a Postgres `flash_jobs` table (`pin` and `cast` stages, claimed by `JobWorker`s) and `pg_notify`/`LISTEN` for the api's GraphQL subscriptions. Sections below describe what runs today.
 
 ## Workspace
 
-- `apps/` — flash-engine, image-engine, neynar-engine, api, agent-invaders (own `CLAUDE.md`, no lib imports)
-- `libs/` — shared-types, jobs, database, proxy, metrics, health, logger, crypto, config, resilience, runtime
+- `apps/` — flash-engine, image-engine, neynar-engine, api, agent-invaders (own `CLAUDE.md`; its only lib import is `@flashcastr/error-reporting`)
+- `libs/` — shared-types, jobs, database, proxy, metrics, health, logger, crypto, config, resilience, runtime, error-reporting
 - Imports use `@flashcastr/<lib>`; resolved from source via the `@flashcastr/source` exports condition. Dev runs under `tsx` directly, no build step; Docker images for the 5 Railway apps bundle with esbuild (see Deployment).
 - `scripts/` — `migrate.ts` (applies pending SQL migrations, see Database)
 
 ## Stack
 
-Node 22.23.4 (Dockerfiles pin `node:22.23.4-slim`, engines `>=22.23.4`, `.nvmrc`; the floor is CVE-2026-111497, the Brotli decoder out-of-bounds write), TypeScript strict `nodenext`, Postgres (`pg`), Pinata (legacy default) + Backblaze B2 (`@aws-sdk/client-s3`, `IMAGE_STORE=b2`), Neynar SDK, Apollo Server 5 + `@as-integrations/express4` + graphql-ws 6, prom-client, pino + `pino-loki` via `@flashcastr/logger`.
+Node 22.23.4 (Dockerfiles pin `node:22.23.4-slim`, engines `>=22.23.4`, `.nvmrc`; the floor is CVE-2026-111497, the Brotli decoder out-of-bounds write), TypeScript strict `nodenext`, Postgres (`pg`), Pinata (legacy default) + Backblaze B2 (`@aws-sdk/client-s3`, `IMAGE_STORE=b2`), Neynar SDK, Apollo Server 5 + `@as-integrations/express4` + graphql-ws 6, prom-client, pino + `pino-loki` via `@flashcastr/logger`, `@sentry/node` via `@flashcastr/error-reporting`.
 
 ## Commands
 
@@ -53,7 +53,11 @@ flash-engine ==enqueue pin job (flash_jobs)==> image-engine ==enqueue cast job (
 
 ## Process lifecycle (libs/runtime)
 
-`runService(name, { registry, metricsPort, healthChecks, start })`: serves `/metrics` + `/health` (503 only on `error`), runs `onShutdown` steps in reverse on SIGINT/SIGTERM, flushes Loki, exits 1 on unhandled rejection/exception. Register shutdown steps outermost-first (job worker/cron before the Postgres pool it depends on).
+`runService(name, { registry, metricsPort, healthChecks, start })`: serves `/metrics` + `/health` (503 only on `error`), runs `onShutdown` steps in reverse on SIGINT/SIGTERM, flushes Loki and Sentry, exits 1 on unhandled rejection/exception. Register shutdown steps outermost-first (job worker/cron before the Postgres pool it depends on).
+
+## Error reporting (libs/error-reporting)
+
+`SENTRY_DSN` (Sentry project `henry-7d/flashcastr-server`) turns it on; unset, all three functions do nothing. `@flashcastr/error-reporting` is the only importer of `@sentry/node`: `startErrorReporting(service)`, `reportError(error, context?)`, `flushErrorReports()` (2s cap). Errors only, `defaultIntegrations: false`, so no Sentry crash handler or HTTP breadcrumb bypasses the scrub; `reportError` passes every error through the logger's `withoutRequestInternals` and replaces a non-`Error` value with a bare `Error`. `environment` = `RAILWAY_ENVIRONMENT_NAME`; the SDK fills `release` from `RAILWAY_GIT_COMMIT_SHA` on its own when Railway sets it at deploy time (`railway variable list` does not show it). Reported: `runService`'s unhandled rejection, uncaught exception, rejected `start`, failed shutdown step; a `JobWorker` job that is dead after a failure (`flash_id`, `stage`, `attempts` tags); agent-invaders' failed start (`launchAgent`). A handled, retried error is never reported — add a `reportError` call only for a failure nobody else will retry. The engines and the api read some env at module scope (`requireEnv`, `getPool()`), so a missing variable throws before `runService` runs and is not reported yet. No source maps: stacks point at `dist/main.js`.
 
 ## Database
 
@@ -78,9 +82,9 @@ Schema source lives in `migrations/` (see README "Local database") — `0001_bas
 ## Deployment
 
 - Railway (Dockerfile per app, auto-deploy on main): flash-engine, image-engine, neynar-engine, api, agent-invaders — all 5 apps. Railway service settings own Dockerfile path/watch patterns.
-- Those 5 Dockerfiles are multi-stage: builder runs `npm ci` + `esbuild src/main.ts --bundle --platform=node --format=esm --target=node22` with `pg` (and `@neynar/nodejs-sdk` for api/agent-invaders/neynar-engine) marked `--external`; a generated minimal `package.json` installs just those externals into the runtime stage, which copies only that `node_modules` + the bundle — no `libs/`, no source, no dev deps. agent-invaders imports no `@flashcastr/*` lib, so its Dockerfile skips the `libs/` COPY entirely. The api's Dockerfile additionally bundles `scripts/migrate.ts` to `dist/migrate.js` with the same flags plus a banner shim providing `__dirname` (the ESM bundle has none natively — `resolveMigrationsDir(__dirname)` needs it) and copies `migrations/` into the runtime stage; see the migration pre-deploy note above.
+- Those 5 Dockerfiles are multi-stage: builder runs `npm ci` + `esbuild src/main.ts --bundle --platform=node --format=esm --target=node22` with `pg`, `@sentry/node` (and `@neynar/nodejs-sdk` for api/agent-invaders/neynar-engine) marked `--external`; a generated minimal `package.json` installs just those externals into the runtime stage, which copies only that `node_modules` + the bundle — no `libs/`, no source, no dev deps. The api's Dockerfile additionally bundles `scripts/migrate.ts` to `dist/migrate.js` with the same flags plus a banner shim providing `__dirname` (the ESM bundle has none natively — `resolveMigrationsDir(__dirname)` needs it) and copies `migrations/` into the runtime stage; see the migration pre-deploy note above.
 - CI: `npm run typecheck` + `npm test` on push/PR (no Docker build in CI).
-- No observability stack runs on Railway. `Grafana`, `Prometheus` and `Loki` were deleted on 2026-12-03 and `LOKI_URL` is unset on every service. Read logs with `railway logs -s <service>` and CPU/memory with `railway metrics -s <service>`. `/metrics` is still served by each app but nothing scrapes it.
+- No metrics or log stack runs on Railway. `Grafana`, `Prometheus` and `Loki` were deleted on 2026-12-03 and `LOKI_URL` is unset on every service. Errors go to Sentry, see Error reporting. Read logs with `railway logs -s <service>` and CPU/memory with `railway metrics -s <service>`. `/metrics` is still served by each app but nothing scrapes it.
 
 ## Env
 

@@ -12,6 +12,9 @@ const logger = vi.hoisted(() => ({
 }));
 vi.mock("@flashcastr/logger", () => ({ createLogger: () => logger }));
 
+const errorReporting = vi.hoisted(() => ({ reportError: vi.fn() }));
+vi.mock("@flashcastr/error-reporting", () => errorReporting);
+
 import { JobWorker } from "./job-worker.js";
 import { FatalMessageError, TransientError } from "./errors.js";
 
@@ -41,7 +44,7 @@ function fakeDb(overrides: Partial<FakeDb> = {}): FakeDb {
   return {
     claim: vi.fn(async () => []),
     complete: vi.fn(async () => true),
-    fail: vi.fn(async () => undefined),
+    fail: vi.fn(async () => true),
     defer: vi.fn(async () => undefined),
     ...overrides,
   };
@@ -516,5 +519,71 @@ describe("JobWorker", () => {
     expect(worker.isRunning()).toBe(true);
     await worker.close();
     expect(worker.isRunning()).toBe(false);
+  });
+});
+
+describe("JobWorker reporting dead jobs", () => {
+  beforeEach(() => {
+    errorReporting.reportError.mockClear();
+  });
+
+  async function failOnce(
+    job: ClaimedFlashJob,
+    failure: Error,
+    shouldRetry?: (error: Error) => boolean,
+    db: FakeDb = fakeDb({ claim: claimOnce(job) })
+  ) {
+    const worker = new JobWorker(db as unknown as FlashJobsDb, {
+      stage: job.stage,
+      concurrency: 1,
+      leaseMs: 1000,
+      maxAttempts: 5,
+      pollIntervalMs: 1000,
+      handle: async () => {
+        throw failure;
+      },
+      ...(shouldRetry ? { shouldRetry } : {}),
+    });
+    worker.start();
+    await settle();
+    await worker.close();
+  }
+
+  it("reports a non-retryable failure once, with flash_id, stage and attempts", async () => {
+    const failure = new FatalMessageError("poison");
+
+    await failOnce(claimedJob({ flash_id: 42, stage: "cast", attempts: 1 }), failure);
+
+    expect(errorReporting.reportError).toHaveBeenCalledTimes(1);
+    expect(errorReporting.reportError).toHaveBeenCalledWith(failure, { flash_id: 42, stage: "cast", attempts: 1 });
+  });
+
+  it("reports a retryable failure on its last attempt", async () => {
+    const failure = new Error("flaky");
+
+    await failOnce(claimedJob({ attempts: 5 }), failure, () => true);
+
+    expect(errorReporting.reportError).toHaveBeenCalledWith(failure, { flash_id: 1, stage: "pin", attempts: 5 });
+  });
+
+  it("does not report a retryable failure below maxAttempts", async () => {
+    await failOnce(claimedJob({ attempts: 4 }), new Error("flaky"), () => true);
+
+    expect(errorReporting.reportError).not.toHaveBeenCalled();
+  });
+
+  it("does not report a TransientError, even on the last attempt", async () => {
+    await failOnce(claimedJob({ attempts: 5 }), new TransientError("circuit open", 5000));
+
+    expect(errorReporting.reportError).not.toHaveBeenCalled();
+  });
+
+  it("does not report a dead job another worker already reclaimed", async () => {
+    const job = claimedJob({ attempts: 2 });
+    const staleDb = fakeDb({ claim: claimOnce(job), fail: vi.fn(async () => false) });
+
+    await failOnce(job, new FatalMessageError("poison"), undefined, staleDb);
+
+    expect(errorReporting.reportError).not.toHaveBeenCalled();
   });
 });

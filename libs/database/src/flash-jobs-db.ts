@@ -92,12 +92,13 @@ export class FlashJobsDb extends Postgres<FlashJob> {
     error: string,
     retryAtMs: number,
     expectedAttempts: number
-  ): Promise<void> {
-    await this.query(
+  ): Promise<boolean> {
+    const result = await this.pool.query(
       `UPDATE flash_jobs SET last_error = $3, next_attempt_at = $4
        WHERE flash_id = $1 AND stage = $2 AND attempts = $5`,
       [flashId, stage, error, new Date(retryAtMs), expectedAttempts]
     );
+    return (result.rowCount ?? 0) > 0;
   }
 
   // TransientError contract: a transient failure must not consume an attempt,

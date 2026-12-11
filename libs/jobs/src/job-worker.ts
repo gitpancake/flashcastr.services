@@ -1,4 +1,5 @@
 import type { ClaimedFlashJob, FlashJobStage, FlashJobsDb } from "@flashcastr/database";
+import { reportError } from "@flashcastr/error-reporting";
 import { createLogger } from "@flashcastr/logger";
 import { FatalMessageError, TransientError } from "./errors.js";
 
@@ -159,16 +160,24 @@ export class JobWorker {
       return;
     }
 
-    const { shouldRetry } = this.options;
+    const { shouldRetry, maxAttempts } = this.options;
     const isRetryable = !(error instanceof FatalMessageError) && shouldRetry !== undefined && shouldRetry(error);
-    if (!isRetryable) {
-      await this.db.fail(job.flash_id, job.stage, error.message, NEVER_RETRY_AT_MS, job.attempts);
-      return;
-    }
+    const isStillOwned = await this.db.fail(
+      job.flash_id,
+      job.stage,
+      error.message,
+      this.nextAttemptAtMs(job, isRetryable),
+      job.attempts
+    );
 
+    const isNowDead = !isRetryable || job.attempts >= maxAttempts;
+    if (isStillOwned && isNowDead) reportError(error, { flash_id: job.flash_id, stage: job.stage, attempts: job.attempts });
+  }
+
+  private nextAttemptAtMs(job: ClaimedFlashJob, isRetryable: boolean): number {
+    if (!isRetryable) return NEVER_RETRY_AT_MS;
     const baseDelayMs = this.options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
     const maxDelayMs = this.options.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS;
-    const delay = exponentialDelayMs(job.attempts, baseDelayMs, maxDelayMs);
-    await this.db.fail(job.flash_id, job.stage, error.message, Date.now() + delay, job.attempts);
+    return Date.now() + exponentialDelayMs(job.attempts, baseDelayMs, maxDelayMs);
   }
 }

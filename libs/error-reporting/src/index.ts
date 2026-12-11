@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/node";
 import { withoutRequestInternals } from "@flashcastr/logger";
 
 export interface ErrorReportingOverrides {
-  transport?: Sentry.NodeOptions["transport"];
+  transport?: NonNullable<Sentry.NodeOptions["transport"]>;
 }
 
 const FLUSH_TIMEOUT_MS = 2000;

@@ -41,6 +41,27 @@ afterEach(() => {
   delete process.env.RAILWAY_ENVIRONMENT_NAME;
 });
 
+describe("startErrorReporting", () => {
+  it("keeps the first client when started again for the same process", async () => {
+    const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
+    startErrorReporting("api", { transport: recordingTransport });
+    const secondTransportBodies: unknown[] = [];
+    startErrorReporting("api", {
+      transport: (options) =>
+        createTransport(options, async (request) => {
+          secondTransportBodies.push(request.body);
+          return { statusCode: 200 };
+        }),
+    });
+
+    reportError(new Error("NEYNAR_API_KEY is not defined in environment"));
+    await flushErrorReports();
+
+    expect(sentEvents()).toHaveLength(1);
+    expect(secondTransportBodies).toEqual([]);
+  });
+});
+
 describe("reportError", () => {
   it("sends the error tagged with the service name", async () => {
     const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
@@ -53,6 +74,7 @@ describe("reportError", () => {
     expect(event.tags).toMatchObject({ service: "flash-engine" });
     expect(event.exception.values[0]).toMatchObject({ type: "Error", value: "pin failed" });
   });
+
   it("wraps a value that is not an Error", async () => {
     const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
     startErrorReporting("api", { transport: recordingTransport });

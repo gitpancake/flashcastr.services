@@ -12,7 +12,7 @@ let isReporting = false;
 
 export function startErrorReporting(service: string, overrides: ErrorReportingOverrides = {}): void {
   const dsn = process.env.SENTRY_DSN;
-  if (!dsn) return;
+  if (!dsn || isReporting) return;
   isReporting = true;
   Sentry.init({
     dsn,

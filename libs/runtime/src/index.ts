@@ -22,6 +22,23 @@ interface ShutdownStep {
 }
 
 /**
+ * Loads a service module that reads env and builds clients at its top level,
+ * so a throw while loading is reported before the module's own runService runs.
+ */
+export async function bootService(name: string, loadService: () => Promise<unknown>): Promise<void> {
+  startErrorReporting(name);
+  try {
+    await loadService();
+  } catch (err) {
+    const log = createLogger(name);
+    log.error(`${name} failed to load:`, err);
+    reportError(err);
+    await Promise.all([log.flush(), flushErrorReports()]);
+    process.exit(1);
+  }
+}
+
+/**
  * Standard process lifecycle for a service: metrics + health endpoint,
  * ordered shutdown on signals, and a logged exit on unhandled errors.
  */

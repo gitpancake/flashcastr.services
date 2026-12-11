@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runService, type RunServiceOptions } from "./index.js";
+import { bootService, runService, type RunServiceOptions } from "./index.js";
 
 const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), flush: vi.fn(async () => undefined) }));
 
@@ -149,5 +149,46 @@ describe("runService", () => {
 
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
     expect(wasFlushedAtExit).toBe(true);
+  });
+});
+
+describe("bootService", () => {
+  it("logs, reports once and flushes before exiting 1 when the service fails to load", async () => {
+    const failure = new Error("NEYNAR_API_KEY is not defined in environment");
+    let isFlushed = false;
+    errorReporting.flushErrorReports.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      isFlushed = true;
+    });
+    let wasFlushedAtExit = false;
+    exit.mockImplementation(() => {
+      wasFlushedAtExit = isFlushed;
+    });
+
+    await bootService("test-service", () => Promise.reject(failure));
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(wasFlushedAtExit).toBe(true);
+    expect(errorReporting.reportError).toHaveBeenCalledTimes(1);
+    expect(errorReporting.reportError).toHaveBeenCalledWith(failure);
+    expect(log.error).toHaveBeenCalledWith("test-service failed to load:", failure);
+  });
+
+  it("neither reports nor exits when the service loads", async () => {
+    await bootService("test-service", async () => undefined);
+
+    expect(errorReporting.reportError).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("starts error reporting under the service name before loading the service", async () => {
+    const loadService = vi.fn(async () => undefined);
+
+    await bootService("test-service", loadService);
+
+    expect(errorReporting.startErrorReporting).toHaveBeenCalledWith("test-service");
+    const [startedAt] = errorReporting.startErrorReporting.mock.invocationCallOrder;
+    const [loadedAt] = loadService.mock.invocationCallOrder;
+    expect(startedAt).toBeLessThan(loadedAt);
   });
 });

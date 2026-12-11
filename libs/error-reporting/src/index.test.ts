@@ -41,7 +41,7 @@ afterEach(() => {
   delete process.env.RAILWAY_ENVIRONMENT_NAME;
 });
 
-describe("reportError", () => {
+describe("startErrorReporting", () => {
   it("keeps the first client when started again for the same process", async () => {
     const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
     startErrorReporting("api", { transport: recordingTransport });
@@ -60,6 +60,9 @@ describe("reportError", () => {
     expect(sentEvents()).toHaveLength(1);
     expect(secondTransportBodies).toEqual([]);
   });
+});
+
+describe("reportError", () => {
   it("sends the error tagged with the service name", async () => {
     const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
     startErrorReporting("flash-engine", { transport: recordingTransport });
@@ -71,6 +74,7 @@ describe("reportError", () => {
     expect(event.tags).toMatchObject({ service: "flash-engine" });
     expect(event.exception.values[0]).toMatchObject({ type: "Error", value: "pin failed" });
   });
+
   it("wraps a value that is not an Error", async () => {
     const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
     startErrorReporting("api", { transport: recordingTransport });

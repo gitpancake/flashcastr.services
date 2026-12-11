@@ -3,6 +3,7 @@ import { withoutRequestInternals } from "@flashcastr/logger";
 
 export interface ErrorReportingOverrides {
   transport?: NonNullable<Sentry.NodeOptions["transport"]>;
+  integrations?: NonNullable<Sentry.NodeOptions["integrations"]>;
 }
 
 const FLUSH_TIMEOUT_MS = 2000;

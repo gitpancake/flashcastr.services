@@ -119,17 +119,19 @@ describe("reportError", () => {
 
 describe("reportError with an AxiosError from a proxied request", () => {
   let proxy: Server;
-  let failure: unknown;
 
   beforeAll(async () => {
     proxy = createServer((_request, response) => response.writeHead(502).end());
     await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  });
+
+  function proxiedFailure(): Promise<unknown> {
     const { port } = proxy.address() as AddressInfo;
     const httpAgent = new HttpProxyAgent(`http://proxy-user:proxy-pass@127.0.0.1:${port}`);
-    failure = await axios
+    return axios
       .get("http://origin.invalid/flashes", { httpAgent, proxy: false, headers: { Authorization: "Bearer secret-token" } })
       .catch((error) => error);
-  });
+  }
 
   afterAll(() => {
     proxy.close();
@@ -139,7 +141,7 @@ describe("reportError with an AxiosError from a proxied request", () => {
     const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
     startErrorReporting("image-engine", { transport: recordingTransport });
 
-    reportError(failure);
+    reportError(await proxiedFailure());
     await flushErrorReports();
 
     const envelope = sentEnvelopes.join("\n");
@@ -148,5 +150,22 @@ describe("reportError with an AxiosError from a proxied request", () => {
     expect(envelope).not.toContain("proxy-pass");
     expect(envelope).not.toContain("secret-token");
     expect(envelope).not.toMatch(/authorization/i);
+  });
+
+  it("scrubs the error even when an integration reads its own properties", async () => {
+    const { startErrorReporting, reportError, flushErrorReports } = await loadErrorReporting();
+    const { extraErrorDataIntegration } = await import("@sentry/node");
+    startErrorReporting("image-engine", {
+      transport: recordingTransport,
+      integrations: [extraErrorDataIntegration({ depth: 6 })],
+    });
+
+    reportError(await proxiedFailure());
+    await flushErrorReports();
+
+    const envelope = sentEnvelopes.join("\n");
+    expect(sentEvents()[0].exception.values[0].value).toBe("Request failed with status code 502");
+    expect(envelope).not.toContain("proxy-pass");
+    expect(envelope).not.toContain("secret-token");
   });
 });

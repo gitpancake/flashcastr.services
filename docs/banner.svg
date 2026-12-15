@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">flashcastr.services</title>
+  <desc id="desc">Three engines in a row, fetch, store and cast, each connected to one Postgres job table beneath them.</desc>
+  <defs>
+    <linearGradient id="backdrop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07130c"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <pattern id="scanlines" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#4ade80" opacity="0.05"/>
+    </pattern>
+    <filter id="lift" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="360" rx="20" fill="url(#backdrop)"/>
+  <rect width="1280" height="360" rx="20" fill="url(#scanlines)"/>
+  <rect x="1" y="1" width="1278" height="358" rx="19" fill="none" stroke="#14532d" stroke-width="2"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+    <text x="72" y="150" font-size="44" font-weight="700" fill="#4ade80"><tspan fill="#22d3ee">&gt;</tspan> flashcastr<tspan fill="#22d3ee">.services</tspan></text>
+    <text x="74" y="200" font-size="22" fill="#a7f3d0">Fetch a flash. Store its image. Cast it.</text>
+    <text x="74" y="252" font-size="17" fill="#3f8f5f">Postgres is the queue. No message broker.</text>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+    <g filter="url(#lift)">
+      <rect x="720" y="70" width="150" height="92" rx="8" fill="#050d08" stroke="#166534"/>
+      <text x="795" y="108" text-anchor="middle" font-size="15" font-weight="700" fill="#4ade80">flash-engine</text>
+      <text x="795" y="134" text-anchor="middle" font-size="12" fill="#3f8f5f">fetch</text>
+
+      <rect x="895" y="70" width="150" height="92" rx="8" fill="#050d08" stroke="#166534"/>
+      <text x="970" y="108" text-anchor="middle" font-size="15" font-weight="700" fill="#4ade80">image-engine</text>
+      <text x="970" y="134" text-anchor="middle" font-size="12" fill="#3f8f5f">store</text>
+
+      <rect x="1070" y="70" width="150" height="92" rx="8" fill="#050d08" stroke="#166534"/>
+      <text x="1145" y="108" text-anchor="middle" font-size="15" font-weight="700" fill="#4ade80">neynar-engine</text>
+      <text x="1145" y="134" text-anchor="middle" font-size="12" fill="#3f8f5f">cast</text>
+
+      <rect x="720" y="222" width="500" height="68" rx="8" fill="#06202a" stroke="#0e7490"/>
+      <text x="970" y="252" text-anchor="middle" font-size="15" font-weight="700" fill="#22d3ee">Postgres</text>
+      <text x="970" y="274" text-anchor="middle" font-size="12" fill="#67c5d6">flash_jobs · LISTEN / NOTIFY</text>
+    </g>
+
+    <g stroke="#22d3ee" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M795 166 V216"/>
+      <path d="M787 206 L795 216 L803 206"/>
+      <path d="M970 166 V216"/>
+      <path d="M962 176 L970 166 L978 176"/>
+      <path d="M962 206 L970 216 L978 206"/>
+      <path d="M1145 166 V216"/>
+      <path d="M1137 176 L1145 166 L1153 176"/>
+      <path d="M1137 206 L1145 216 L1153 206"/>
+    </g>
+  </g>
+</svg>

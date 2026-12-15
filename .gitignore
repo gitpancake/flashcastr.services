@@ -41,3 +41,8 @@ Thumbs.db
 # Next.js
 .next
 out
+
+# local env files
+.env
+.env.local
+.env.*.local
